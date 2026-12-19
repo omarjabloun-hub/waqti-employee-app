@@ -1,0 +1,32 @@
+name: iOS simulator build
+
+# Compile check for iOS: an unsigned Release build for the iOS Simulator.
+# macOS minutes cost 10x on private repos, so it runs by hand or on tags.
+# Install the result on a Mac: unzip, then `xcrun simctl install booted Waqti.app`.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+      - run: npm ci
+      - run: npx expo prebuild -p ios --clean
+        env: { EXPO_NO_TELEMETRY: "1" }
+      - name: Build
+        run: |
+          WS=$(ls -d ios/*.xcworkspace | head -1); SCHEME=$(basename "$WS" .xcworkspace)
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+          APP=$(ls -d build/Build/Products/Release-iphonesimulator/*.app | head -1)
+          (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/Waqti-simulator.zip" "$(basename "$APP")")
+      - uses: actions/upload-artifact@v4
+        with: { name: waqti-ios-simulator, path: Waqti-simulator.zip, retention-days: 30 }

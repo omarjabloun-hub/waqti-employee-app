@@ -1,0 +1,145 @@
+name: Android
+
+# Builds the Android app without Expo's cloud: expo prebuild + Gradle on a
+# GitHub runner (the runner image ships the Android SDK).
+#  - apk: release APK for ARM phones, attached to the rolling "android-preview"
+#    pre-release (download it from the Releases page on the phone) and, on a
+#    v* tag, to that version's release together with the AAB for Google Play.
+#  - emulator: installs an x86_64 build on an Android emulator and runs the
+#    Maestro smoke test, saving screenshots of the real app.
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx jest --ci
+      - run: node scripts/sync-api-client.mjs --check || echo "::warning::vendor/api-client differs from the monorepo copy it was taken from (see vendor/api-client/SOURCE_COMMIT)"
+
+  apk:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      WAQTI_ALLOW_LAN_HTTP: "1"
+      WAQTI_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - name: Version name
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; echo "WAQTI_ALLOW_LAN_HTTP=0" >> $GITHUB_ENV; fi
+          echo "WAQTI_VERSION=$V" >> $GITHUB_ENV
+      - name: Upload key (only when the secrets exist)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+            echo "WAQTI_KEYSTORE_FILE=$RUNNER_TEMP/upload.keystore" >> $GITHUB_ENV
+          else
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: the APK is signed with the debug key (fine for testing, not for the Play Store)."
+          fi
+      - run: npx expo prebuild -p android --clean --no-install
+      - name: Build APK (+ AAB on tags)
+        working-directory: android
+        env:
+          WAQTI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          WAQTI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          WAQTI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TASKS=":app:assembleRelease"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then TASKS="$TASKS :app:bundleRelease"; fi
+          ./gradlew $TASKS -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+      - name: Rename and check signature
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/waqti-${WAQTI_VERSION}-${GITHUB_RUN_NUMBER}.apk"
+          [ -f android/app/build/outputs/bundle/release/app-release.aab ] && cp android/app/build/outputs/bundle/release/app-release.aab "out/waqti-${WAQTI_VERSION}.aab" || true
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --print-certs out/*.apk | head -5
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: waqti-android, path: out/, retention-days: 30 }
+      - name: Publish the preview APK
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete android-preview --yes --cleanup-tag || true
+          gh release create android-preview out/*.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Waqti Android preview (${GITHUB_REF_NAME}, build ${GITHUB_RUN_NUMBER})" \
+            --notes "Test build from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Open this page on your Android phone while signed in to GitHub, tap the .apk, then allow installing from your browser. Try the demo, or connect to a Waqti server (https, or http on your Wi-Fi for a test server)."
+      - name: Publish the version release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "Waqti $GITHUB_REF_NAME" --generate-notes
+
+  emulator:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx expo prebuild -p android --clean --no-install
+      - name: Build an x86_64 release APK for the emulator
+        working-directory: android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+      - name: Run the smoke test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            adb shell pm grant tn.waqti.employee android.permission.ACCESS_FINE_LOCATION || true
+            adb emu geo fix 10.8113 35.7643 || true
+            mkdir -p shots && maestro test maestro/smoke.yaml --test-output-dir=maestro-out || (adb logcat -d | grep -iE "ReactNative|AndroidRuntime|waqti" | tail -200; exit 1)
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: emulator-screenshots, path: "shots/\nmaestro-out/", retention-days: 30 }

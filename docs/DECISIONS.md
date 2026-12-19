@@ -1,0 +1,64 @@
+# Team decisions — Waqti employee app v1
+
+Six role memos (in `docs/team/`) were written independently on 2026-12-19 by a Product Manager, a UI/UX designer, a Mobile Developer, an Android expert, an iOS expert and a Cyber Security engineer. This file records what the team settled on, where they disagreed, and what was built.
+
+## Stack
+**React Native + Expo SDK 58 (React Native 0.88, New Architecture, Hermes), one codebase for Android and iOS.**
+Chosen over Flutter (rewrite in Dart), Compose Multiplatform (young on iOS, no reuse of our TypeScript) and Capacitor around the PWA (webview feel on mid-range Android, App Store 4.2 risk). The typed API client from the monorepo runs unchanged: it is vendored in `vendor/api-client` (sync with `npm run sync:api-client`).
+
+- Navigation: expo-router (file routes in `src/app`), custom tab bar.
+- No Expo cloud (EAS): `expo prebuild` + Gradle on GitHub Actions for Android, Xcode on the Mac for iOS. `android/` and `ios/` are generated, never committed.
+- Data: a small cached resource hook (`src/state/resource.ts`) with the last copy kept on the phone so screens open offline. TanStack Query was proposed; we kept the dependency count down for v1 and can switch later without touching screens.
+- TypeScript stays on 6.x (what the Expo template pins), not 7.x.
+- Identifiers: `tn.waqti.employee` on both stores. Android targetSdk 36 (Play requirement since 31 Aug 2026), minSdk 24. iOS 16.4+.
+
+## Product scope v1.0 (PM)
+Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (notifications) and a profile button in the header.
+
+| In v1.0 | Out (later) |
+|---|---|
+| Clock in / out / break, position at clock-in only | Push notifications (v1.1, FCM / APNs) |
+| Offline punch queue with per-punch status | Open-shift claims and swaps (v1.1) |
+| My planning (this / next week, night shifts as one block) | Selfie at clock-in (INPDP, see security) |
+| My hours (week totals, days to fix, "Signaler un oubli") | Documents, payslips, letters |
+| Leave: balance, request, withdraw, colleagues off | Skills, reviews, career |
+| Notifications list (in-app) | Manager screens, biometric unlock, widgets |
+| Profile: FR/AR, company, server, privacy, sign out | |
+
+**First launch:** "Se connecter à mon entreprise" or "Essayer la démo". The demo is a fake API inside the app (`src/api/demo.ts`) behind the same client, so every screen has one code path; nothing leaves the phone, and a "Mode démo" strip stays on screen. It also gives store reviewers something to try.
+
+## Look and feel (UI/UX)
+- Carbon g10 (light) / g100 (dark) tokens with Waqti cobalt `#1747c9` (dark: `#6f93f0`), IBM Plex Sans + IBM Plex Sans Arabic, tabular digits. Tokens in `src/ui/theme.ts`.
+- Dark mode follows the phone (night-shift workers clock in in the dark).
+- The hero is a 208 dp round "Pointer l'entrée" button; once in, two 56 dp buttons (Pause, Sortie in red); on break, "Reprendre". Every punch goes through a one-tap confirmation sheet that shows the time (no long-press: hard with gloves).
+- State never by colour alone: chips always carry an icon and a word ("En attente", "Envoyé", "Refusé").
+- Arabic: full RTL mirroring with start/end layout, times kept left-to-right, Tunisian month names (جانفي، فيفري، أفريل، جوان، جويلية، أوت…), "Aslema / عسلامة". Switching language restarts the app once (`reloadAppAsync`), as React Native requires for layout direction.
+- Tunisian touch kept light: star-tile motif on the welcome and empty states. Icon: the Waqti mark, white on cobalt; Android adaptive + monochrome icons.
+- Touch targets ≥ 48 dp (56 dp for primary actions), text scales with the phone setting (timer capped at 1.3×).
+
+## Security (Cyber Security engineer, OWASP MASVS 2.1 L1 + PRIVACY)
+- **Server address:** https only. Plain http is accepted only for private-network addresses (a test server on the office Wi-Fi) and only in "pilot" builds (`WAQTI_ALLOW_LAN_HTTP=1`, which the preview APK uses); version-tag builds are https only. URLs with credentials are refused. The host is shown before the sign-in form.
+- **Sign-in:** the app asks the server which provider it runs. Dev servers (`AUTH_PROVIDER=dev`) sign in with an email only. Production: Better Auth email + password (`/api/auth/sign-in/email`); the session token is kept in the Keystore/Keychain (expo-secure-store, this-device-only); the short-lived JWT for core-api (`/api/auth/token`) stays in memory and is refreshed before expiry or after a 401.
+- No certificate pinning in v1 (companies may host their own server; a wrong pin locks everyone out).
+- **Clock-in fraud:** the server stays authoritative for time and geofence. The app sends the position (only at clock-in, no background location permission), its accuracy and Android's "mock location" flag so the server can flag, not block, suspicious punches.
+- **Privacy:** no photo, no biometrics in the app. A plain-language privacy screen (Law 2004-63, employer is the controller) and an account-deletion screen that points to HR (accounts are created by the employer).
+- `allowBackup=false` on Android; background location, storage, media, microphone and overlay permissions are explicitly removed from the manifest.
+
+## Disagreements and how they were settled
+- *Tabs:* UI/UX wanted a 5th "Plus" tab; PM wanted 4 tabs with profile in the header. Built with 4 tabs (fewer targets, bigger labels in Arabic).
+- *Offline punch time:* the Mobile Developer and the PM want an offline punch to keep the phone's time; Security wants server time to stay authoritative. Settled: the app sends `occurred_at` and `client_id`, and the server decides (accept within a skew limit, dedupe on `client_id`, flag the rest). Until the API supports it, the real server records the time it receives the punch. See `docs/BACKEND-CHANGES.md`.
+- *Confirm step:* UI/UX proposed an auto-confirm after 1.5 s with Annuler; built as an explicit Confirmer button to avoid accidental punches.
+
+## Where the code is
+```
+src/app/            screens (expo-router): welcome, connect, (tabs)/clock|planning|hours|leave, notifications, profile
+src/api/            demo API, error messages
+src/auth/           server URL rules, sign-in adapters, secure storage
+src/offline/        network status, punch outbox
+src/state/          session + API client, cached resources
+src/i18n/           FR/AR strings, Tunisian dates
+src/ui/             tokens, components, icons, logo
+vendor/api-client/  typed client copied from workforce-management
+maestro/            end-to-end smoke test run on an Android emulator in CI
+plugins/            config plugin: Android release signing from CI secrets
+```

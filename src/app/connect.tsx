@@ -1,0 +1,94 @@
+/* Connect to the company's Waqti server, then sign in. */
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { normalizeServerUrl, probeServer, devSignIn, betterAuthSignIn, type Provider } from "../auth/server";
+import { useLang } from "../i18n/lang";
+import { useSession } from "../state/session";
+import { Button, Card, Chip, Field, Notice, Row, Screen, Txt } from "../ui/kit";
+import { space } from "../ui/theme";
+
+export default function Connect() {
+  const { t } = useLang();
+  const router = useRouter();
+  const { signedIn, signOut } = useSession();
+  const [url, setUrl] = useState("https://");
+  const [server, setServer] = useState<{ url: string; host: string; provider: Provider; insecure: boolean } | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function check() {
+    setErr(null);
+    const n = normalizeServerUrl(url);
+    if (!n.ok) return setErr(t(n.reason === "https_only" ? "server_https_only" : "server_unreachable"));
+    setBusy(true);
+    try {
+      const provider = await probeServer(n.url);
+      setServer({ url: n.url, host: n.host, provider, insecure: n.insecure });
+    } catch {
+      setErr(t("server_unreachable"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signIn() {
+    if (!server) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      const token = server.provider === "dev" ? await devSignIn(server.url, email) : await betterAuthSignIn(server.url, email, password);
+      const me = await signedIn({ mode: "server", url: server.url, host: server.host, provider: server.provider }, token);
+      if (!me.employee_id) {
+        await signOut();
+        setErr(t("no_employee"));
+        return;
+      }
+      router.replace("/clock");
+    } catch {
+      setErr(t("signin_failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen title={server ? t("signin_title") : t("server_title")} back>
+      {!server ? (
+        <>
+          <Txt tone="textMuted">{t("server_help")}</Txt>
+          <Field
+            label={t("server_label")}
+            value={url}
+            onChangeText={setUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            textContentType="URL"
+            onSubmitEditing={() => void check()}
+          />
+          {err && <Notice tone="danger">{err}</Notice>}
+          <Button size="l" label={t("server_check")} busy={busy} onPress={() => void check()} />
+        </>
+      ) : (
+        <>
+          <Card>
+            <Row gap={space.s}>
+              <Chip tone={server.insecure ? "warning" : "success"} icon={server.insecure ? "alert" : "shield"} label={t("server_found")} />
+            </Row>
+            <Txt v="title" w="semibold">{server.host}</Txt>
+            {server.provider === "dev" && <Txt v="small" tone="textMuted">{t("dev_signin_note")}</Txt>}
+          </Card>
+          <Field label={t("email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
+          {server.provider !== "dev" && (
+            <Field label={t("password")} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" autoComplete="password" onSubmitEditing={() => void signIn()} />
+          )}
+          {err && <Notice tone="danger">{err}</Notice>}
+          <Button size="l" label={t("signin")} busy={busy} disabled={!email.includes("@") || (server.provider !== "dev" && !password)} onPress={() => void signIn()} />
+          <Button kind="ghost" label={t("back")} onPress={() => setServer(null)} />
+        </>
+      )}
+    </Screen>
+  );
+}

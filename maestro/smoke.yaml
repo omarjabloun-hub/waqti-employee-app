@@ -1,0 +1,35 @@
+# Smoke test of the real Android build: demo mode, clock in, every tab.
+appId: tn.waqti.employee
+---
+- launchApp:
+    clearState: true
+    permissions: { all: allow }
+- extendedWaitUntil:
+    visible: "Essayer la démo"
+    timeout: 60000
+- takeScreenshot: shots/01-welcome
+- tapOn: "Essayer la démo"
+- extendedWaitUntil:
+    visible: "Pointer l'entrée"
+    timeout: 20000
+- takeScreenshot: shots/02-clock
+- tapOn: "Pointer l'entrée"
+- tapOn: "Confirmer"
+- extendedWaitUntil:
+    visible: "Entrée enregistrée"
+    timeout: 20000
+- takeScreenshot: shots/03-clocked-in
+- tapOn: "Planning"
+- takeScreenshot: shots/04-planning
+- tapOn: "Heures"
+- takeScreenshot: shots/05-hours
+- tapOn: "Congés"
+- takeScreenshot: shots/06-leave
+- tapOn: "Demander un congé"
+- takeScreenshot: shots/07-leave-request
+- tapOn:
+    text: "Envoyer"
+- extendedWaitUntil:
+    visible: "Demande envoyée"
+    timeout: 10000
+- takeScreenshot: shots/08-leave-sent
