@@ -279,7 +279,7 @@ function GeoChip({ geo }: { geo: GeoResult | "locating" | null }) {
   if (!geo) return null;
   if (geo === "locating") return <Chip icon="pin" label={t("geo_locating")} />;
   if (geo.status === "ok") return <Chip tone="success" icon="pin" label={`${t("geo_ok")}${geo.fix.accuracy_m ? ` · ±${geo.fix.accuracy_m} m` : ""}`} />;
-  return <Chip tone="warning" icon="pin" label={t("geo_denied")} />;
+  return <Chip tone="warning" icon="pin" label={t(geo.status === "denied" ? "geo_denied" : "geo_unavailable")} />;
 }
 
 const styles = StyleSheet.create({

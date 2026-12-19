@@ -61,6 +61,7 @@ const S = {
   geo_locating: { fr: "Localisation…", ar: "تحديد الموقع…" },
   geo_ok: { fr: "Position prise", ar: "تم تحديد الموقع" },
   geo_denied: { fr: "Localisation refusée. Votre site peut l'exiger pour pointer.", ar: "تم رفض تحديد الموقع. قد يطلبه موقع عملك للتسجيل." },
+  geo_unavailable: { fr: "Position indisponible (GPS)", ar: "الموقع غير متوفر (GPS)" },
   geo_settings: { fr: "Ouvrir les réglages", ar: "فتح الإعدادات" },
   geo_note: { fr: "La position n'est prise qu'au moment du pointage, jamais en arrière-plan.", ar: "يُؤخذ الموقع لحظة التسجيل فقط، وليس في الخلفية أبدًا." },
   err_outside_geofence: { fr: "Vous êtes hors de la zone du site", ar: "أنت خارج منطقة موقع العمل" },
