@@ -1,4 +1,9 @@
 {
-  "CFBundleDisplayName": "وقتي",
-  "NSLocationWhenInUseUsageDescription": "يستعمل وقتي موقعك فقط لحظة تسجيل الحضور، للتأكد من أنك في مكان عملك."
+  "ios": {
+    "CFBundleDisplayName": "وقتي",
+    "NSLocationWhenInUseUsageDescription": "يستعمل وقتي موقعك فقط لحظة تسجيل الحضور، للتأكد من أنك في مكان عملك."
+  },
+  "android": {
+    "app_name": "وقتي"
+  }
 }
