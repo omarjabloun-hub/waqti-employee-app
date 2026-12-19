@@ -96,7 +96,7 @@ jobs:
           gh release delete android-preview --yes --cleanup-tag || true
           gh release create android-preview out/*.apk --prerelease --target "$GITHUB_SHA" \
             --title "Waqti Android preview (${GITHUB_REF_NAME}, build ${GITHUB_RUN_NUMBER})" \
-            --notes "Test build from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Open this page on your Android phone while signed in to GitHub, tap the .apk, then allow installing from your browser. Try the demo, or connect to a Waqti server (https, or http on your Wi-Fi for a test server)."
+            --notes "Test build from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Open this page on your Android phone, tap the .apk, then allow installing from your browser. Try the demo, or connect to a Waqti server (https, or http on your Wi-Fi for a test server)."
       - name: Publish the version release
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }

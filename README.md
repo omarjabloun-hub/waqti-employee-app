@@ -9,7 +9,7 @@ One codebase, React Native + Expo SDK 58. Works offline: punches are kept on the
 - API changes the app needs: [docs/BACKEND-CHANGES.md](docs/BACKEND-CHANGES.md)
 
 ## Get the Android app
-Open the repo's **Releases → "Waqti Android preview"** on your phone (signed in to GitHub) and tap the `.apk`. It is rebuilt by GitHub Actions on every push.
+Open the repo's **Releases → "Waqti Android preview"** on your phone and tap the `.apk`. It is rebuilt by GitHub Actions on every push.
 
 ## Develop
 ```bash

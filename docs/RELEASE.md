@@ -4,7 +4,7 @@ Facts checked by the team on 2026-12-19 (see `docs/team/android.md` and `docs/te
 
 ## Stage 1 — Android APK on your phone (now)
 Every push to `main` or a `claude/*` branch builds a release APK on GitHub Actions and replaces the **"android-preview"** pre-release.
-1. On the Android phone, open GitHub in Chrome and sign in (the repo is private).
+1. On the Android phone, open the repo in Chrome (it is public: no sign-in needed; if it becomes private, sign in to GitHub first).
 2. Go to the repo's **Releases** → *Waqti Android preview* → tap the `.apk`.
 3. Android asks to allow installs from Chrome: allow, then install. Play Protect may warn about an unknown app: *Install anyway*.
    - Samsung: if nothing happens, turn off *Auto Blocker* (Settings → Security) for the install.

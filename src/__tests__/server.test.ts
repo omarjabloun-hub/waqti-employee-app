@@ -21,7 +21,7 @@ describe("normalizeServerUrl", () => {
 
 describe("jwtExp", () => {
   it("reads exp in ms", () => {
-    const payload = Buffer.from(JSON.stringify({ exp: 1700000000 })).toString("base64url");
+    const payload = btoa(JSON.stringify({ exp: 1700000000 })).replace(/=+$/, "");
     expect(jwtExp(`h.${payload}.s`)).toBe(1700000000000);
   });
   it("returns 0 on garbage", () => expect(jwtExp("nope")).toBe(0));
