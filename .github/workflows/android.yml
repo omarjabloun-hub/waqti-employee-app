@@ -139,7 +139,14 @@ jobs:
             adb install -r android/app/build/outputs/apk/release/app-release.apk
             adb shell pm grant tn.waqti.employee android.permission.ACCESS_FINE_LOCATION || true
             adb emu geo fix 10.8113 35.7643 || true
-            mkdir -p shots && maestro test maestro/smoke.yaml --test-output-dir=maestro-out || (adb logcat -d | grep -iE "ReactNative|AndroidRuntime|waqti" | tail -200; exit 1)
+            mkdir -p shots maestro-out
+            adb shell am start -n tn.waqti.employee/.MainActivity; sleep 30
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | sed 's/></>\n</g' | grep -oE 'text="[^"]*"|content-desc="[^"]*"' | head -60
+            adb exec-out screencap -p > shots/00-cold-start.png
+            ok=0; maestro test maestro/smoke.yaml --test-output-dir=maestro-out || ok=1
+            adb logcat -d | grep -E "ReactNativeJS|AndroidRuntime" | tail -80
+            bash scripts/print-shots.sh shots
+            exit $ok
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: emulator-screenshots, path: "shots/\nmaestro-out/", retention-days: 30 }
