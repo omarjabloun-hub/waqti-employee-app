@@ -1,12 +1,15 @@
 name: iOS simulator build
 
 # Compile check for iOS: an unsigned Release build for the iOS Simulator.
-# macOS minutes cost 10x on private repos, so it runs by hand or on tags.
+# Runs on pushes to work branches (the repo is public, so macOS minutes are
+# free); if the repo goes private, keep only workflow_dispatch and tags.
 # Install the result on a Mac: unzip, then `xcrun simctl install booted Waqti.app`.
 on:
   workflow_dispatch:
   push:
+    branches: ["claude/**"]
     tags: ["v*"]
+    paths-ignore: ["docs/**", "**.md"]
 
 jobs:
   simulator:
