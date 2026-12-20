@@ -155,7 +155,7 @@ export function Notice({ tone = "info", title, children, action }: { tone?: Tone
   const { bg, fg } = toneColors(c, tone);
   const icon: IconName = tone === "success" ? "check" : tone === "danger" || tone === "warning" ? "alert" : "info";
   return (
-    <View accessibilityRole="alert" style={[s.notice, { backgroundColor: bg, borderStartColor: fg }]}>
+    <View accessibilityRole="alert" style={[s.notice, { backgroundColor: bg }]}>
       <Icon name={icon} size={18} color={fg} />
       <View style={{ flex: 1, gap: 2 }}>
         {title && <Txt v="small" w="semibold">{title}</Txt>}
@@ -357,13 +357,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setMsg(null), 3500);
   }, []);
-  const { fg } = msg ? toneColors(c, msg.tone) : { fg: c.text };
   return (
     <ToastCtx.Provider value={show}>
       {children}
       {msg && (
         <View pointerEvents="none" style={[s.toast, { bottom: insets.bottom + 84, backgroundColor: c.text }]} accessibilityLiveRegion="polite">
-          <View style={{ width: 4, alignSelf: "stretch", backgroundColor: fg, borderRadius: 2 }} />
+          <Icon name={msg.tone === "success" ? "check" : msg.tone === "danger" || msg.tone === "warning" ? "alert" : "info"} size={18} color={c.bg} />
           <Txt v="small" w="semibold" style={{ color: c.bg, flex: 1 }}>{msg.text}</Txt>
         </View>
       )}
@@ -377,7 +376,7 @@ const s = StyleSheet.create({
   badge: { position: "absolute", top: 6, end: 4, minWidth: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 3 },
   row: { flexDirection: "row", alignItems: "center" },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.s, paddingVertical: 3, borderRadius: radius.round, alignSelf: "flex-start" },
-  notice: { flexDirection: "row", gap: space.s, padding: space.m, borderStartWidth: 3, borderRadius: radius.s },
+  notice: { flexDirection: "row", gap: space.s, padding: space.m, borderRadius: radius.m },
   strip: { flexDirection: "row", alignItems: "center", gap: space.s, paddingHorizontal: space.l, paddingVertical: space.s },
   btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.s, borderRadius: radius.m, paddingHorizontal: space.l },
   input: { minHeight: 48, paddingHorizontal: space.m, fontSize: 16, borderBottomWidth: 1, borderRadius: radius.s },

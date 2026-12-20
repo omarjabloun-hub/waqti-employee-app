@@ -10,10 +10,10 @@ appId: tn.waqti.employee
 - takeScreenshot: shots/01-welcome
 - tapOn: "Essayer la démo"
 - extendedWaitUntil:
-    visible: "Pointer l'entrée"
+    visible: "Commencer ma journée"
     timeout: 20000
 - takeScreenshot: shots/02-clock
-- tapOn: "Pointer l'entrée"
+- tapOn: "Commencer ma journée"
 - tapOn: "Confirmer"
 - extendedWaitUntil:
     visible: "Entrée enregistrée"

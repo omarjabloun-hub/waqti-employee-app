@@ -8,14 +8,13 @@ import { useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Card, Chip, Notice, Row, Screen, Segmented, Skeleton, Txt, ltr } from "../../ui/kit";
-import { radius, space, usePalette } from "../../ui/theme";
+import { radius, space } from "../../ui/theme";
 import { errorText } from "../../api/errors";
 
 export default function PlanningScreen() {
   const api = useApi();
   const { me } = useSession();
   const { t, lang } = useLang();
-  const c = usePalette();
   const today = tunisNow().date;
   const [offset, setOffset] = useState<"0" | "1">("0");
   const from = addDays(mondayOf(today), Number(offset) * 7);
@@ -43,7 +42,7 @@ export default function PlanningScreen() {
           const leave = leaves.data?.find((l) => l.status === "approved" && l.start_date <= day && l.end_date >= day);
           const isToday = day === today;
           return (
-            <Card key={day} style={[{ flexDirection: "row", alignItems: "center", gap: space.l }, isToday && { borderWidth: 2, borderColor: c.primary }]}>
+            <Card key={day} style={{ flexDirection: "row", alignItems: "center", gap: space.l }}>
               <View style={{ width: 52, alignItems: "center" }}>
                 <Txt v="caption" tone={isToday ? "primary" : "textMuted"} w="semibold">{fmt.weekdayShort(day, lang).toUpperCase()}</Txt>
                 <Txt v="title" w="semibold" num tone={isToday ? "primary" : "text"}>{String(Number(day.slice(8)))}</Txt>

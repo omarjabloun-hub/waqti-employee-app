@@ -173,19 +173,34 @@ export default function ClockScreen() {
       {devicesOnly ? (
         <Notice tone="info">{t("devices_only")}</Notice>
       ) : (
-        <View style={{ alignItems: "center", gap: space.l, paddingVertical: space.l }}>
-          <View style={{ alignItems: "center", gap: 2 }} accessibilityLiveRegion="polite">
+        <View style={{ alignItems: "center", gap: space.l, paddingVertical: space.s }}>
+          {state !== "out" && (
+            <View style={{ alignItems: "center", gap: 2 }} accessibilityLiveRegion="polite">
             <Txt tone="textMuted">
-              {state === "out" ? t("state_out") : `${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.minute ?? 0)) % 1440))}`}
+              {`${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.minute ?? 0)) % 1440))}`}
             </Txt>
             <Txt v="timer" w="bold" num>{ltr(fmt.duration(worked, lang).replace(" h ", ":").replace(" س ", ":"))}</Txt>
             <Txt v="caption" tone="textMuted">{t("worked_today")}</Txt>
           </View>
+          )}
 
           {loading ? (
             <Skeleton h={200} />
           ) : state === "out" ? (
-            <BigButton label={t("clock_in")} onPress={() => setConfirm("in")} disabled={busy} />
+            <>
+              <StartPanel
+                label={t(shown.some((e) => e.direction === "in" && e.sync !== "failed") ? "clock_in_again" : "clock_in")}
+                minute={now.minute}
+                onPress={() => setConfirm("in")}
+                disabled={busy}
+              />
+              {worked > 0 && (
+                <Row style={{ alignSelf: "stretch" }}>
+                  <Txt tone="textMuted" style={{ flex: 1 }}>{t("worked_today")}</Txt>
+                  <Txt w="semibold" num>{ltr(fmt.duration(worked, lang))}</Txt>
+                </Row>
+              )}
+            </>
           ) : state === "in" ? (
             <View style={{ flexDirection: "row", gap: space.m, alignSelf: "stretch" }}>
               <Button style={{ flex: 1 }} size="l" kind="secondary" icon="pause" label={t("break_start")} onPress={() => setConfirm("break_start")} disabled={busy} />
@@ -258,18 +273,30 @@ export default function ClockScreen() {
   );
 }
 
-function BigButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+/** Off the clock: the current time, big, with one clear action under it.
+    The whole panel is the tap target; a sheet still confirms. */
+function StartPanel({ label, minute, onPress, disabled }: { label: string; minute: number; onPress: () => void; disabled?: boolean }) {
   const c = usePalette();
+  const { t, rtl } = useLang();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={`${t("it_is")} ${hhmm(minute)}`}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.big, { backgroundColor: pressed ? c.primaryPressed : c.primary, opacity: disabled ? 0.6 : 1, shadowColor: c.primary }]}
+      style={({ pressed }) => [styles.panel, { backgroundColor: pressed ? c.primaryPressed : c.primary, opacity: disabled ? 0.6 : 1 }]}
     >
-      <Icon name="clock" size={48} color={c.onPrimary} strokeWidth={2} />
-      <Txt v="title" w="semibold" center style={{ color: c.onPrimary, paddingHorizontal: space.l }}>{label}</Txt>
+      <View style={{ gap: 0 }}>
+        <Txt v="small" style={{ color: c.onPrimary, opacity: 0.8 }}>{t("it_is")}</Txt>
+        <Txt v="timer" w="bold" num style={{ color: c.onPrimary }}>{ltr(hhmm(minute))}</Txt>
+      </View>
+      <View style={[styles.go, { backgroundColor: c.onPrimary }]}>
+        <Txt w="semibold" style={{ color: c.primary, flex: 1 }}>{label}</Txt>
+        <View style={rtl ? { transform: [{ scaleX: -1 }] } : undefined}>
+          <Icon name="chevron" size={20} color={c.primary} strokeWidth={2.4} />
+        </View>
+      </View>
     </Pressable>
   );
 }
@@ -283,8 +310,6 @@ function GeoChip({ geo }: { geo: GeoResult | "locating" | null }) {
 }
 
 const styles = StyleSheet.create({
-  big: {
-    width: 208, height: 208, borderRadius: radius.round, alignItems: "center", justifyContent: "center", gap: space.s,
-    elevation: 6, shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
-  },
+  panel: { alignSelf: "stretch", borderRadius: radius.l, padding: space.xl, gap: space.xl },
+  go: { flexDirection: "row", alignItems: "center", minHeight: 56, borderRadius: radius.m, paddingHorizontal: space.l, gap: space.s },
 });
