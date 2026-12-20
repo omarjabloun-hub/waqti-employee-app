@@ -62,3 +62,9 @@ vendor/api-client/  typed client copied from workforce-management
 maestro/            end-to-end smoke test run on an Android emulator in CI
 plugins/            config plugin: Android release signing from CI secrets
 ```
+
+## 2026-12-20 · Clock screen and brand (Omar's review)
+
+- Logo: the app now uses the same mark as the web app and site (three colleagues around a clock, `docs/brand/waqti-logo.svg` in workforce-management). Icons, adaptive icon and splash regenerated from it.
+- No coloured side edges on cards, notices or toasts. Tone is carried by the icon and a soft background only.
+- "Pointer l'entrée" round button replaced by one hero panel: live time (or worked time once in), status chip, today's shift, and a slide-to-confirm control ("Glisser pour pointer l'entrée"). Sliding past 80 % punches directly, so the confirmation sheet is no longer needed for the normal path; a tap or a screen-reader activation still opens the sheet. Mirrored in Arabic.

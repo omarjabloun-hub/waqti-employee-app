@@ -15,6 +15,7 @@ import { invalidate, useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Icon } from "../../ui/icons";
+import { SlideToConfirm } from "../../ui/SlideToConfirm";
 import { Button, Card, Chip, Notice, Row, Screen, Sheet, Skeleton, Txt, ltr, useToast } from "../../ui/kit";
 import { radius, space, usePalette } from "../../ui/theme";
 
@@ -149,57 +150,61 @@ export default function ClockScreen() {
       }}
       refreshing={week.loading && !!week.data}
     >
-      <View style={{ gap: 2 }}>
-        <Txt v="title" w="semibold">{`${t("hello")} ${first}`}</Txt>
-        <Txt tone="textMuted">{fmt.longDate(today, lang)}</Txt>
-      </View>
-
-      <Card title={t("today_shift")}>
-        {shifts.data === undefined ? (
-          <Skeleton h={28} />
-        ) : shift ? (
-          <Row>
-            <Txt v="title" w="semibold" num style={{ flex: 1 }}>
-              {ltr(`${hhmm(shift.start_min)} → ${hhmm(shift.end_min)}`)}
-              {shift.end_min > 1440 ? <Txt v="small" tone="textMuted">{` (+1)`}</Txt> : null}
-            </Txt>
-            {shift.break_min > 0 && <Chip label={`${fmt.minutes(shift.break_min, lang)} ${t("break_min")}`} />}
-          </Row>
-        ) : (
-          <Txt tone="textMuted">{t("no_shift")}</Txt>
-        )}
-      </Card>
-
-      {devicesOnly ? (
-        <Notice tone="info">{t("devices_only")}</Notice>
-      ) : (
-        <View style={{ alignItems: "center", gap: space.l, paddingVertical: space.l }}>
-          <View style={{ alignItems: "center", gap: 2 }} accessibilityLiveRegion="polite">
-            <Txt tone="textMuted">
-              {state === "out" ? t("state_out") : `${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.minute ?? 0)) % 1440))}`}
-            </Txt>
-            <Txt v="timer" w="bold" num>{ltr(fmt.duration(worked, lang).replace(" h ", ":").replace(" س ", ":"))}</Txt>
-            <Txt v="caption" tone="textMuted">{t("worked_today")}</Txt>
+      <Card style={{ gap: space.m, padding: space.xl }}>
+        <Row>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt v="title" w="semibold">{`${t("hello")} ${first}`}</Txt>
+            <Txt tone="textMuted">{fmt.longDate(today, lang)}</Txt>
           </View>
-
-          {loading ? (
-            <Skeleton h={200} />
-          ) : state === "out" ? (
-            <BigButton label={t("clock_in")} onPress={() => setConfirm("in")} disabled={busy} />
-          ) : state === "in" ? (
-            <View style={{ flexDirection: "row", gap: space.m, alignSelf: "stretch" }}>
-              <Button style={{ flex: 1 }} size="l" kind="secondary" icon="pause" label={t("break_start")} onPress={() => setConfirm("break_start")} disabled={busy} />
-              <Button style={{ flex: 1 }} size="l" kind="danger" icon="logout" label={t("clock_out")} onPress={() => setConfirm("out")} disabled={busy} />
-            </View>
-          ) : (
-            <View style={{ flexDirection: "row", gap: space.m, alignSelf: "stretch" }}>
-              <Button style={{ flex: 1 }} size="l" icon="play" label={t("break_end")} onPress={() => setConfirm("break_end")} disabled={busy} />
-            </View>
+          {!devicesOnly && !loading && (
+            <Chip
+              tone={state === "out" ? "neutral" : state === "in" ? "success" : "warning"}
+              icon={state === "out" ? "clock" : state === "in" ? "check" : "pause"}
+              label={t(state === "out" ? "chip_out" : state === "in" ? "chip_in" : "chip_break")}
+            />
           )}
+        </Row>
 
-          <GeoChip geo={geo} />
+        <View style={{ alignItems: "center", paddingVertical: space.m, gap: 2 }} accessibilityLiveRegion="polite">
+          <Txt v="timer" w="semibold" num>{ltr(state === "out" ? hhmm(now.minute) : fmt.duration(worked, lang).replace(" h ", ":").replace(" س ", ":"))}</Txt>
+          <Txt tone="textMuted" center>
+            {state === "out"
+              ? t("now_label")
+              : `${t("worked_today")} · ${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.abs ?? 0)) % 1440))}`}
+          </Txt>
         </View>
-      )}
+
+        <View style={[styles.shiftRow, { backgroundColor: c.bg }]}>
+          <Icon name="calendar" size={18} color={c.textMuted} />
+          {shifts.data === undefined ? (
+            <View style={{ flex: 1 }}><Skeleton h={20} /></View>
+          ) : shift ? (
+            <Txt v="small" style={{ flex: 1 }} num>
+              {`${t("today_shift")} `}
+              <Txt v="small" w="semibold" num>{ltr(`${hhmm(shift.start_min)} → ${hhmm(shift.end_min)}${shift.end_min > 1440 ? " (+1)" : ""}`)}</Txt>
+              {shift.break_min > 0 ? ` · ${fmt.minutes(shift.break_min, lang)} ${t("break_min")}` : ""}
+            </Txt>
+          ) : (
+            <Txt v="small" tone="textMuted" style={{ flex: 1 }}>{t("no_shift")}</Txt>
+          )}
+        </View>
+
+        {devicesOnly ? (
+          <Notice tone="info">{t("devices_only")}</Notice>
+        ) : loading ? (
+          <Skeleton h={64} />
+        ) : state === "out" ? (
+          <SlideToConfirm label={t("slide_in")} busy={busy} onConfirm={() => void punch("in")} onTap={() => setConfirm("in")} />
+        ) : state === "in" ? (
+          <>
+            <SlideToConfirm label={t("slide_out")} tone="danger" busy={busy} onConfirm={() => void punch("out")} onTap={() => setConfirm("out")} />
+            <Button kind="secondary" icon="pause" label={t("break_start")} onPress={() => setConfirm("break_start")} disabled={busy} />
+          </>
+        ) : (
+          <SlideToConfirm label={t("slide_resume")} icon="play" busy={busy} onConfirm={() => void punch("break_end")} onTap={() => setConfirm("break_end")} />
+        )}
+        {!devicesOnly && <View style={{ alignItems: "center" }}><GeoChip geo={geo} /></View>}
+      </Card>
 
       {error && (
         <Notice
@@ -258,22 +263,6 @@ export default function ClockScreen() {
   );
 }
 
-function BigButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  const c = usePalette();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.big, { backgroundColor: pressed ? c.primaryPressed : c.primary, opacity: disabled ? 0.6 : 1, shadowColor: c.primary }]}
-    >
-      <Icon name="clock" size={48} color={c.onPrimary} strokeWidth={2} />
-      <Txt v="title" w="semibold" center style={{ color: c.onPrimary, paddingHorizontal: space.l }}>{label}</Txt>
-    </Pressable>
-  );
-}
-
 function GeoChip({ geo }: { geo: GeoResult | "locating" | null }) {
   const { t } = useLang();
   if (!geo) return null;
@@ -283,8 +272,5 @@ function GeoChip({ geo }: { geo: GeoResult | "locating" | null }) {
 }
 
 const styles = StyleSheet.create({
-  big: {
-    width: 208, height: 208, borderRadius: radius.round, alignItems: "center", justifyContent: "center", gap: space.s,
-    elevation: 6, shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
-  },
+  shiftRow: { flexDirection: "row", alignItems: "center", gap: space.s, paddingHorizontal: space.m, paddingVertical: space.s, borderRadius: radius.m },
 });

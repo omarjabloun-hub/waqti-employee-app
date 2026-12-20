@@ -43,7 +43,7 @@ export default function PlanningScreen() {
           const leave = leaves.data?.find((l) => l.status === "approved" && l.start_date <= day && l.end_date >= day);
           const isToday = day === today;
           return (
-            <Card key={day} style={[{ flexDirection: "row", alignItems: "center", gap: space.l }, isToday && { borderWidth: 2, borderColor: c.primary }]}>
+            <Card key={day} style={[{ flexDirection: "row", alignItems: "center", gap: space.l }, isToday && { backgroundColor: c.primarySoft }]}>
               <View style={{ width: 52, alignItems: "center" }}>
                 <Txt v="caption" tone={isToday ? "primary" : "textMuted"} w="semibold">{fmt.weekdayShort(day, lang).toUpperCase()}</Txt>
                 <Txt v="title" w="semibold" num tone={isToday ? "primary" : "text"}>{String(Number(day.slice(8)))}</Txt>

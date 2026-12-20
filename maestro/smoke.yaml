@@ -10,10 +10,10 @@ appId: tn.waqti.employee
 - takeScreenshot: shots/01-welcome
 - tapOn: "Essayer la démo"
 - extendedWaitUntil:
-    visible: "Pointer l'entrée"
+    visible: "Glisser pour pointer l'entrée"
     timeout: 20000
 - takeScreenshot: shots/02-clock
-- tapOn: "Pointer l'entrée"
+- tapOn: "Glisser pour pointer l'entrée"
 - tapOn: "Confirmer"
 - extendedWaitUntil:
     visible: "Entrée enregistrée"
