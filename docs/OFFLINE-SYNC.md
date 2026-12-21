@@ -3,7 +3,7 @@
 An employee's punch must never be lost, never be recorded twice, never be sent with another account, and the employee must always see what is on the phone and what the server has done with it. This file says how the app keeps those promises. It describes the code as it is; `docs/OFFLINE.md` is an earlier design and is superseded where it differs.
 
 Code: `src/offline/`, `src/state/client.ts`, `src/state/account.ts`, `src/state/session.tsx`, `modules/waqti-clock/`.
-Tests: `src/__tests__/outbox.test.ts`, `timeline.test.ts`, `client.test.ts`, `demo.test.ts`; on a real Android build `maestro/offline.yaml`.
+Tests: `src/__tests__/outbox.test.ts`, `sealed-storage.test.ts`, `vault.test.ts`, `timeline.test.ts`, `client.test.ts`, `demo.test.ts`; on a real Android build `maestro/offline.yaml`.
 Server contract: `workforce-management`, `services/core-api/src/modules/clocking.rs` (PR 24 and PR 26).
 
 ## The road of a punch
@@ -67,14 +67,58 @@ Every attempt for a punch repeats the same `client_id`, `direction` and `occurre
 `src/offline/net.ts`. Not "the phone has internet": a server on the office network works without internet. The state follows the result of the last request to the configured server (an answer in JSON: reachable; network error, timeout or an answer that is not the API's: not reachable). The phone's own network status is only a hint: no network interface at all (airplane mode) is offline at once; any change of network means "try again". While the server is unreachable and the app is in front, the app asks `GET /healthz` again with a growing delay (5 s to 60 s). The outbox does not wait for any of this: it has its own retry timer. In the demo, the "server" is reachable exactly when the phone has a network and no outage is simulated.
 
 ## Storage
-- `waqti.outbox.v2` = `{ v: 2, rev, items: [...] }` in AsyncStorage, rewritten whole at every change through one write queue. Memory changes at once, a send waits for the write.
+- `waqti.outbox.v2` = `{ v: 2, rev, items: [...] }` in AsyncStorage, sealed (see "Encryption at rest"), rewritten whole at every change through one write queue. Memory changes at once, a send waits for the write.
 - Every stored punch is checked when read (`sane`): scope, direction, time, id; a position or uptime reading that makes no sense is dropped, the punch is kept.
-- Unreadable or partly damaged content is copied to `waqti.outbox.corrupt.<time>` before anything is written; readable punches are kept; a notice tells the employee.
+- Unreadable or partly damaged content is copied to `waqti.outbox.corrupt.<time>` before anything is written; readable punches are kept; a notice tells the employee. If the copy itself cannot be written (after freeing the read cache), the stored queue is not written over: the write is reported as failed and the copy is tried again at the next write.
 - A queue that could not be read at start is merged in before the first write, so it is not erased.
 - A write that fails is tried again after deleting the read cache (punches come first), then reported; the punch then lives in memory and is still sent. A write that does not answer within 8 s is treated as failed; if it lands later, the current state is written again over it.
 - The read cache (`waqti.cache.*`) is trimmed at start: copies older than 45 days go, and at most 80 are kept.
 - **Web (previews and screenshots only):** several tabs share the key. A tab re-reads and merges before it writes, under a Web Lock when the browser has them, and adopts what another tab wrote (`storage` event). Every punch is kept once, the copy that has gone further wins, and what a tab removed is not brought back by another's older copy. Two tabs may send the same pending punch at the same time; the server's `client_id` rule makes that harmless.
-- Not encrypted yet (see "Next").
+
+## Encryption at rest
+Code: `src/offline/vault.ts`. What is on the phone's storage is sealed, so that a copy of the app's files (a backup, a rooted or stolen phone read while locked, a support dump) shows no punch, no position, no planning and no name.
+
+**What is sealed**
+| Storage key | Content | Sealed |
+|---|---|---|
+| `waqti.outbox.v2` | queued punches, with position | yes |
+| `waqti.outbox.corrupt.<time>` | copies of queues that could not be read | yes (see below) |
+| `waqti.cache.<scope>::<resource>` | planning, hours, leave, notifications, profile | yes; stored as `{ at, box }`, the date is repeated outside so that trimming opens nothing |
+| `waqti.session.v2` | server address, and who is signed in (name, email, company) | yes |
+| `waqti.clock.v1`, language, demo data | server origin and clock difference, `fr`/`ar`, fake data | no: nothing personal |
+
+The **names** of the storage keys are not hidden: a cache key shows the account's scope (server origin, company id, user id) and which screens were opened.
+
+**How**
+- **Cipher:** XChaCha20-Poly1305 from `@noble/ciphers` 2.5.0 (MIT, pure JavaScript, no dependency; the 1.0 release was audited by Cure53, later releases were not audited again). React Native's Hermes has no WebCrypto, and a native crypto module could only be compiled and tried in CI. The version is pinned exactly; `vault.test.ts` checks the published test vector.
+- **Key:** 32 random bytes from `expo-crypto` (`getRandomBytes`: the system's generator), one per install, stored in the Android Keystore / iOS Keychain through `expo-secure-store` under `waqti.vault.key.v1` with `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. It is not in iCloud/iTunes backups and does not move to another phone; Android has `allowBackup=false`. It is read once at start and then held in memory. A new key is read back from the Keystore before it is used. It is never logged.
+- **Nonce:** 24 fresh random bytes for every write (large enough that random nonces never meet).
+- **Bound to its place:** the associated data is `waqti.vault.v1\n<storage key name>`. A sealed value copied under another key (a cached copy put in the place of the queue, one account's cache under another's name) does not open.
+- **Stored form:** `wq1.` + base64(`nonce[24] | ciphertext | tag[16]`). Stored JSON never starts with `wq1.`, which is how a value written in clear by an earlier build is recognised.
+- **Cost:** sealing or opening 50 kB takes about 20 ms in a JavaScript interpreter on a desktop processor; the queue is a few kB. Nothing is opened to trim the cache.
+
+**Coming from a build that stored in clear**
+- *Queue.* Read as before, then sealed by the write that follows, under the same storage key. One `setItem` replaces the value: the phone holds either the clear queue or the sealed one, never neither. Killed before that write, the clear queue is still there and the next start does the same thing again. The key is made (and kept) before anything is sealed with it.
+- *Session.* Read, then sealed in place at the next start.
+- *Cache.* Copies in clear are still shown, and sealed one by one by the trim at start (deleted if there is no key to seal them).
+- *Copies kept aside* (`waqti.outbox.corrupt.*`) written in clear by earlier builds are sealed at start.
+- A queue in clear is still accepted afterwards (the fallback below writes one). The seal protects what is on the phone from being read, and from being damaged or swapped unnoticed; it does not stop the owner of an unlocked, rooted phone from editing the app's data. The server remains the judge of every punch.
+
+**When the key fails**
+| Case | Queue | Cache | Session |
+|---|---|---|---|
+| **The key is gone**: the app's data was restored on another phone (iOS backups contain the storage, not the key), the Keystore was reset, or the value was damaged or tampered with. A new key is made. | The sealed queue is copied **untouched** to `waqti.outbox.corrupt.<time>`, the notice "Des pointages en attente n'ont pas pu être relus…" is shown (`storageProblem: "corrupt"`), and a new queue starts. Nothing is dropped in silence, but the punches in that copy can only be read with the lost key: the employee is told to warn HR. | The copy is deleted when it is read; the screen loads from the server. | Signed out (the token was in the same Keystore). Queued punches wait for the same account. |
+| **The key cannot be read right now** (the Keystore throws or does not answer within 8 s). No new key is made. | The stored queue is left exactly as it is (`storageProblem: "read"`). New punches live in memory and are sent; their write is reported as failed ("Le téléphone n'arrive pas à enregistrer…") until the key can be read, at which point the stored punches are merged in front of them. The Keystore is asked again at most every 30 s. | Nothing shown from the phone, nothing deleted, nothing written. | Signed out for this start. |
+| **No key can be had and there is no sealed queue to protect** (first start on a phone whose Keystore does not work). | Written **in clear**, as before this change: a punch on the phone in clear is better than a punch lost. Sealed at the first start where the key is there. | Not stored. | Stored in clear, sealed later. |
+
+A sealed copy kept aside opens only with the key and under the name `waqti.outbox.v2`; one that was in clear is sealed under its own name.
+
+**Web (previews and screenshots, demo data only):** no Keystore, so nothing is sealed there: values are stored in clear in `localStorage` exactly as before.
+
+**To watch on real phones**
+- Development builds: `expo-crypto` falls back to `Math.random` when the debugger runs the JavaScript remotely. Release builds always use the system's generator.
+- iOS: the key is readable only while the phone is unlocked. The app reads it at start, in front of the user, and keeps it in memory, and nothing runs in the background, so this is not expected to bite; if a start ever happens while locked, the second row of the table applies and the next start is normal.
+- The first start after the update seals up to 80 cached copies, one after the other.
 
 ## Other writes
 Leave requests, withdrawals and "Signaler un oubli" are **not** queued: the server (PR 24, PR 26) accepts no idempotency key on them, so a blind retry could create two. While the server is unreachable they are disabled with an explanation; what was typed stays in the form.
@@ -83,7 +127,7 @@ Leave requests, withdrawals and "Signaler un oubli" are **not** queued: the serv
 Screens open from the copy on the phone. When it could not be refreshed, a line under the title says how old it is. The week and the clock data are reloaded after punches are sent, after any refusal, when the app comes back to the foreground and when the server becomes reachable again.
 
 ## Not done
-- **Encrypted storage** of the queue and the cache (SQLCipher or an encrypted file). Next.
+- Hiding the names of the storage keys (they show the account's scope), and a way for support to export a copy kept aside.
 - **Sync while the app is closed** (`expo-background-task`): the system gives no guarantee and the token is stored "when unlocked, this device only". A queued punch leaves the next time the app is opened or comes to the foreground.
 - Queueing leave and correction requests: needs an idempotency key on the server.
 

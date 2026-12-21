@@ -17,7 +17,8 @@ Chosen over Flutter (rewrite in Dart), Compose Multiplatform (young on iOS, no r
   - **Account scope:** server origin + company id + user id. The token is stored in one record with its owner's scope and is only used by that scope, so a crash in the middle of a change of account cannot send A's punches with B's token. Upgrading from a build with a bare token asks for one sign-in.
   - **Uptime clock:** `modules/waqti-clock` (Android `SystemClock.elapsedRealtime()`, iOS `mach_continuous_time()`, plus a boot id). Each punch keeps the reading; each send attempt adds `elapsed_ms`, left out after a reboot or where the module is missing. The server's time minus `elapsed_ms` is the punch's time, whatever the phone's clock says.
   - **Online** means the configured server answers (a LAN server without internet counts); the phone's network status is only a hint.
-  - **Storage:** AsyncStorage, one key rewritten whole, checked on read, damaged content copied aside. A failed write frees the read cache and tries again. Not encrypted yet: next.
+  - **Storage:** AsyncStorage, one key rewritten whole, checked on read, damaged content copied aside. A failed write frees the read cache and tries again.
+  - **Encrypted at rest (2026-12-21):** the punch queue, the copies of screens' data and the stored session are sealed with XChaCha20-Poly1305 (`@noble/ciphers` 2.5.0, pure JavaScript, MIT; Hermes has no WebCrypto and CI is the only place native code is built, so no native crypto module). One 256-bit key per install, made with `expo-crypto`, kept in the Keystore / Keychain through `expo-secure-store` ("when unlocked, this device only": not in backups). Each value is bound to the name of its storage key. Rules when the key fails: a queue that does not open is copied aside and reported, never dropped in silence; a queue is never written over while the key cannot be read; with no key at all a punch is written in clear rather than lost; the cache is simply thrown away. Chosen over SQLCipher (the earlier design): same protection for one small value rewritten whole, no native code, no data migration to a database. The web build (previews) is not encrypted. Details in `docs/OFFLINE-SYNC.md`, "Encryption at rest".
 - TypeScript stays on 6.x (what the Expo template pins), not 7.x.
 - Identifiers: `tn.waqti.employee` on both stores. Android targetSdk 36 (Play requirement since 31 Aug 2026), minSdk 24. iOS 16.4+.
 
@@ -63,7 +64,7 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 src/app/            screens (expo-router): welcome, connect, (tabs)/clock|planning|hours|leave, notifications, profile
 src/api/            demo API, error messages
 src/auth/           server URL rules, sign-in adapters, secure storage
-src/offline/        server reachability, punch outbox, clock-screen timeline, server clock, uptime, storage rules
+src/offline/        server reachability, punch outbox, clock-screen timeline, server clock, uptime, storage rules, vault (encryption at rest)
 modules/waqti-clock local Expo module: uptime clock and boot id (Kotlin, Swift)
 src/state/          session + API client, cached resources
 src/i18n/           FR/AR strings, Tunisian dates

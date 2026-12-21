@@ -4,7 +4,7 @@
 >
 > | This document | As shipped |
 > |---|---|
-> | SQLite + SQLCipher store (`openStore`, tables, `seq`) | AsyncStorage, one JSON key `waqti.outbox.v2`, rewritten whole; encryption is the next step |
+> | SQLite + SQLCipher store (`openStore`, tables, `seq`) | AsyncStorage, one JSON key `waqti.outbox.v2`, rewritten whole, sealed with a per-install key (OFFLINE-SYNC.md, "Encryption at rest") |
 > | Outbox states `pending / sent / rejected`, "Réessayer", "Ignorer" | `pending / needs_login / blocked / sent / held / refused` (see OFFLINE-SYNC.md) |
 > | A late or wrongly-timed punch is stored with the receive time and flagged | It is stored **voided** with a correction request for the manager (`voided_at` + `fix_request_id`): the app shows "À valider par votre responsable" and does not count it |
 > | `time.punch_rejections` on the server | Not built; a refusal is a 4xx with the error envelope, kept on the phone until dismissed |

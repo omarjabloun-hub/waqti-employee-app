@@ -12,6 +12,7 @@ Baseline: **OWASP MASVS v2.1 (L1 + MASVS-PRIVACY)**, tested with MASTG. L2 and r
 - SecureStore (Keychain `WHEN_UNLOCKED_THIS_DEVICE_ONLY` / Android Keystore-backed) holds **only** the session token and the server URL.
 - **Never store:** passwords, OTPs, JWTs on disk, punch photos (upload from a temp file, then delete), payslips/documents outside the app cache, or anything in AsyncStorage beyond UI preferences. Turn off Android auto-backup for app data (`allowBackup=false`).
 - An offline punch queue, if built, must be **encrypted, server-timestamped on receipt, and flagged `offline`**.
+- *As built (2026-12-21):* the queue, the read cache and the stored session are in AsyncStorage, sealed with XChaCha20-Poly1305 under a per-install key that SecureStore holds (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). So SecureStore now holds the session token and that key. What is left in clear in AsyncStorage: the language, the measured clock difference with the server's origin, demo data, and the names of the storage keys. See `docs/OFFLINE-SYNC.md`, "Encryption at rest", including what happens when the key is lost. MASTG storage tests on a rooted emulator should now find no punch, position, name or email in the app's files.
 
 ## 3. Network
 - **HTTPS only** in release builds: ATS on, no `usesCleartextTraffic`. Cleartext only in the dev/demo variant for LAN testing.
