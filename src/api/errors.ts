@@ -7,6 +7,9 @@ const KNOWN: Record<string, Key> = {
   self_service_disabled: "err_self_service_disabled",
   not_clocked_in: "err_not_clocked_in",
   not_on_break: "err_not_on_break",
+  already_clocked_in: "err_already_clocked_in",
+  already_on_break: "err_already_on_break",
+  forbidden: "err_forbidden",
   insufficient_balance: "insufficient_balance",
   invalid_dates: "invalid_dates",
 };

@@ -190,7 +190,23 @@ export interface Punch {
   voided_at: string | null;
   void_reason: string | null;
   note: string | null;
+  /** Offline-sync contract (optional until every server has it): the phone's idempotency key. */
+  client_id?: string | null;
+  /** When the server received the punch (occurred_at is when it was made). */
+  received_at?: string;
+  flags?: PunchFlag[];
+  /** The phone's time when the server recorded its own instead (see flags). */
+  claimed_at?: string | null;
+  accuracy_m?: number | null;
+  mocked?: boolean | null;
+  duplicate_of?: Uuid | null;
+  /** True when this client_id was already recorded: the stored punch is returned, nothing new is created. */
+  replayed?: boolean;
+  /** The request was the same action as an existing punch: that punch is returned (its id, time and client_id). */
+  merged_into?: Uuid;
 }
+
+export type PunchFlag = "offline" | "time_adjusted" | "clock_skew" | "position_imprecise" | "position_mocked" | "out_of_order";
 
 /** Externally tagged, as serde writes the time engine's enum. */
 export type Anomaly =
@@ -215,6 +231,8 @@ export interface DayPunch {
   source: Punch["source"];
   verify_mode: string | null;
   note: string | null;
+  client_id?: string | null;
+  flags?: PunchFlag[];
 }
 
 export interface DayView {

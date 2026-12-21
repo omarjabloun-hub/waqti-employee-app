@@ -8,9 +8,25 @@ const mem = new Map<string, Entry>();
 const subs = new Map<string, Set<() => void>>();
 const PREFIX = "waqti.cache.";
 
-export function clearCache() {
+// The copies kept on the phone belong to one account: another account never reads them.
+let scope = "none";
+const stored = (key: string) => `${PREFIX}${scope}::${key}`;
+
+/** Which account the cache belongs to (null when signed out). */
+export function setCacheScope(s: string | null) {
+  const next = s ?? "none";
+  if (next === scope) return;
+  scope = next;
   mem.clear();
-  void AsyncStorage.getAllKeys().then((ks) => AsyncStorage.multiRemove(ks.filter((k) => k.startsWith(PREFIX))));
+}
+
+/** Deletes the copies of one account (or of all of them) from the phone. */
+export function clearCache(s?: string | null) {
+  const prefix = s ? `${PREFIX}${s}::` : PREFIX;
+  if (!s || s === scope) mem.clear();
+  void AsyncStorage.getAllKeys()
+    .then((ks) => AsyncStorage.multiRemove(ks.filter((k) => k.startsWith(prefix))))
+    .catch(() => undefined);
 }
 
 /** Reloads every resource whose key starts with one of the prefixes. */
@@ -37,7 +53,7 @@ export function useResource<T>(key: string, fn: () => Promise<T>): Resource<T> {
       const data = await fnRef.current();
       const at = Date.now();
       mem.set(k, { data, at });
-      void AsyncStorage.setItem(PREFIX + k, JSON.stringify({ data, at }));
+      void AsyncStorage.setItem(stored(k), JSON.stringify({ data, at })).catch(() => undefined);
       if (keyRef.current === k) setState({ data, error: null, loading: false, at });
     } catch (error) {
       if (keyRef.current === k) setState((s) => ({ ...s, error, loading: false }));
@@ -49,11 +65,13 @@ export function useResource<T>(key: string, fn: () => Promise<T>): Resource<T> {
     const e = mem.get(key);
     setState({ data: e?.data as T | undefined, error: null, loading: true, at: e?.at ?? null });
     if (!e)
-      void AsyncStorage.getItem(PREFIX + key).then((raw) => {
-        if (!raw || !alive || mem.has(key)) return;
-        const c = JSON.parse(raw) as Entry;
-        setState((s) => (s.data === undefined ? { ...s, data: c.data as T, at: c.at } : s));
-      });
+      void AsyncStorage.getItem(stored(key))
+        .then((raw) => {
+          if (!raw || !alive || mem.has(key)) return;
+          const c = JSON.parse(raw) as Entry;
+          setState((s) => (s.data === undefined ? { ...s, data: c.data as T, at: c.at } : s));
+        })
+        .catch(() => undefined); // an unreadable copy is just no copy
     void reload();
     const set = subs.get(key) ?? new Set();
     const f = () => void reload();
