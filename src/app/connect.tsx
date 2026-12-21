@@ -1,7 +1,8 @@
-/* Connect to the company's Waqti server, then sign in. */
+/* Sign in. Waqti cloud by default (email + password only); "Autre serveur" for a
+   self-hosted or test server. */
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { normalizeServerUrl, probeServer, devSignIn, betterAuthSignIn, type Provider } from "../auth/server";
+import { DEFAULT_SERVER, normalizeServerUrl, probeServer, devSignIn, betterAuthSignIn, type Provider } from "../auth/server";
 import { useLang } from "../i18n/lang";
 import { useOutbox } from "../offline/outbox";
 import { useSession } from "../state/session";
@@ -17,9 +18,11 @@ export default function Connect() {
   const { relogin } = useLocalSearchParams<{ relogin?: string }>();
   const again = relogin && session?.mode === "server" ? session : null;
   const [url, setUrl] = useState("https://");
+  const cloud = { url: DEFAULT_SERVER.url, host: new URL(DEFAULT_SERVER.url).host, provider: "better-auth" as Provider, authUrl: DEFAULT_SERVER.authUrl, insecure: false };
   const [server, setServer] = useState<{ url: string; host: string; provider: Provider; authUrl?: string; insecure: boolean } | null>(
-    again ? { url: again.url, host: again.host, provider: again.provider, insecure: again.url.startsWith("http:") } : null,
+    again ? { url: again.url, host: again.host, provider: again.provider, authUrl: again.authUrl, insecure: again.url.startsWith("http:") } : cloud,
   );
+  const isCloud = server?.url === cloud.url;
   const [email, setEmail] = useState(again ? (me?.email ?? "") : "");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -80,13 +83,15 @@ export default function Connect() {
         </>
       ) : (
         <>
-          <Card>
-            <Row gap={space.s}>
-              <Chip tone={server.insecure ? "warning" : "success"} icon={server.insecure ? "alert" : "shield"} label={t("server_found")} />
-            </Row>
-            <Txt v="title" w="semibold">{server.host}</Txt>
-            {server.provider === "dev" && <Txt v="small" tone="textMuted">{t("dev_signin_note")}</Txt>}
-          </Card>
+          {!isCloud && (
+            <Card>
+              <Row gap={space.s}>
+                <Chip tone={server.insecure ? "warning" : "success"} icon={server.insecure ? "alert" : "shield"} label={t("server_found")} />
+              </Row>
+              <Txt v="title" w="semibold">{server.host}</Txt>
+              {server.provider === "dev" && <Txt v="small" tone="textMuted">{t("dev_signin_note")}</Txt>}
+            </Card>
+          )}
           {again && box.unsent > 0 && <Notice tone="info">{`${t("relogin_same")} (${box.unsent})`}</Notice>}
           <Field label={t("email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
           {server.provider !== "dev" && (
@@ -94,7 +99,11 @@ export default function Connect() {
           )}
           {err && <Notice tone="danger">{err}</Notice>}
           <Button size="l" label={t("signin")} busy={busy} disabled={!email.includes("@") || (server.provider !== "dev" && !password)} onPress={() => void signIn()} />
-          <Button kind="ghost" label={t("back")} onPress={() => setServer(null)} />
+          {isCloud ? (
+            <Button kind="ghost" label={t("other_server")} onPress={() => setServer(null)} />
+          ) : (
+            <Button kind="ghost" label={t("back")} onPress={() => setServer(cloud)} />
+          )}
         </>
       )}
     </Screen>

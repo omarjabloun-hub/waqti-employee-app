@@ -33,7 +33,7 @@ export default function Welcome() {
       </View>
       <View style={{ gap: space.m }}>
         {err && <Notice tone="danger">{t("err_generic")}</Notice>}
-        <Button size="l" icon="server" label={t("connect_company")} onPress={() => router.push("/connect")} />
+        <Button size="l" label={t("connect_company")} onPress={() => router.push("/connect")} />
         <Button
           size="l"
           kind="secondary"

@@ -50,6 +50,12 @@ async function withTimeout(input: string, init: RequestInit = {}, ms = 8000): Pr
 
 /** Where Better Auth may live for an API at `url`: the same origin first, then
     the usual sibling hosts of an `api.` host (auth.example.tn, app.example.tn). */
+/** The Waqti cloud: every phone signs in here unless someone picks another server. */
+export const DEFAULT_SERVER = {
+  url: (process.env.EXPO_PUBLIC_WAQTI_SERVER ?? "https://api.waqti.tn").replace(/\/$/, ""),
+  authUrl: (process.env.EXPO_PUBLIC_WAQTI_AUTH ?? "https://auth.waqti.tn").replace(/\/$/, ""),
+};
+
 export function authCandidates(url: string): string[] {
   const u = new URL(url);
   const out = [u.origin];
