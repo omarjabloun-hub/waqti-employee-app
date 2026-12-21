@@ -1,12 +1,15 @@
 /* Tiny data layer: load, cache in memory and on the phone, show the cached
-   copy when offline, reload on demand or when something invalidates it. */
+   copy when offline, reload on demand or when something invalidates it.
+   The copies on the phone are trimmed at start and may be dropped at any time
+   to make room for a punch (offline/storage.ts). */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CACHE_PREFIX } from "../offline/storage";
 
 type Entry = { data: unknown; at: number };
 const mem = new Map<string, Entry>();
 const subs = new Map<string, Set<() => void>>();
-const PREFIX = "waqti.cache.";
+const PREFIX = CACHE_PREFIX;
 
 // The copies kept on the phone belong to one account: another account never reads them.
 let scope = "none";

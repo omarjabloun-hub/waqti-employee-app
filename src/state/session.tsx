@@ -1,23 +1,20 @@
 /* Who is signed in, to which server, and the API client for it.
 
-   Also owns the two things that keep a punch with its owner:
-   - the scope (server + employee) under which punches are queued and sent;
-   - the guarantee that an API client made for one sign-in can never read the
-     token of a later one (see `epoch`). */
-import AsyncStorage from "@react-native-async-storage/async-storage";
+   Also wires together what keeps a punch with its owner (see state/client and
+   state/account): the scope under which punches are queued and sent, and a
+   client that only ever uses a token stored for that same scope. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import type { Me, WaqtiClient } from "../../vendor/api-client/index.ts";
 import { resetDemo } from "../api/demo";
-import { secure } from "../auth/secure";
 import { betterAuthSignOut } from "../auth/server";
-import { simulateOffline } from "../offline/net";
-import { activate, deactivate, onRefused, onSent, purgeScope } from "../offline/outbox";
+import { net, onNetChange, setServer, simulateOffline } from "../offline/net";
+import { activate, authOk, deactivate, onRefused, onSent, purgeScope } from "../offline/outbox";
 import { setClockOrigin } from "../offline/serverClock";
-import { DEMO_SCOPE, TOKEN_KEY, makeClient, newEpoch, originOf, punchSender, scopeOf, type Session } from "./client";
+import { trimCache } from "../offline/storage";
+import { forgetAccount, persistSignIn, restoreAccount, tokenOf } from "./account";
+import { DEMO_SCOPE, legacyScopeMatcher, makeClient, newEpoch, originOf, punchSender, scopeOf, serverProbe, type Session } from "./client";
 import { clearCache, invalidate, setCacheScope } from "./resource";
-
-const SESSION_KEY = "waqti.session";
-const ME_KEY = `${SESSION_KEY}.me`;
 
 type Ctx = {
   ready: boolean;
@@ -26,12 +23,12 @@ type Ctx = {
   me: Me | null;
   /** Scope of the signed-in account (null when signed out). */
   scope: string | null;
-  /** The server refused our credentials (401): data and punches are kept, the employee must sign in again. */
+  /** The server refused our credentials (401), or the phone holds no token for this account: data and punches
+      are kept, the employee must sign in again. */
   needsLogin: boolean;
   startDemo: () => Promise<void>;
   signedIn: (s: Session, token: string | null) => Promise<Me>;
   signOut: () => Promise<void>;
-  setMe: (m: Me) => void;
 };
 const SessionCtx = createContext<Ctx | null>(null);
 
@@ -45,49 +42,83 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(SESSION_KEY);
-        const meRaw = await AsyncStorage.getItem(ME_KEY);
-        const s = raw ? (JSON.parse(raw) as Session) : null;
-        const m = meRaw ? (JSON.parse(meRaw) as Me) : null;
-        const sc = scopeOf(s, m);
-        // Without knowing whose session it is we cannot queue a punch safely: sign in again.
-        if (s && sc) {
-          setCacheScope(sc);
-          void setClockOrigin(originOf(s));
-          setSession(s);
-          setMe(m);
-        }
-      } catch {
-        /* unreadable session: start signed out; queued punches stay for the next sign-in */
+      const a = await restoreAccount();
+      if (a) {
+        setCacheScope(a.scope);
+        void setClockOrigin(originOf(a.session));
+        setNeedsLogin(!a.hasToken);
+        setMe(a.me);
+        setSession(a.session);
       }
       setReady(true);
+      void trimCache();
     })();
   }, []);
 
   const scope = scopeOf(session, me);
-  const api = useMemo(() => (session ? makeClient(session, (ok) => setNeedsLogin(!ok)) : null), [session]);
+  const api = useMemo(
+    () =>
+      session
+        ? makeClient(session, {
+            scope,
+            onAuth: (ok) => {
+              setNeedsLogin(!ok);
+              // The session works (again): punches that were waiting for a sign-in can go.
+              if (ok && scope) authOk(scope);
+            },
+          })
+        : null,
+    [session, scope],
+  );
+
+  // "Online" is about this server: tell the network module which one, and how to ask it.
+  useEffect(() => {
+    if (!session) {
+      setServer(null, null);
+      return;
+    }
+    setServer(originOf(session), serverProbe(session));
+  }, [session]);
 
   // The outbox is open only while an account is signed in, and only for that account's punches.
   useEffect(() => {
-    if (!api || !scope) return;
-    const close = activate(scope, punchSender(api));
-    const offSent = onSent(() => invalidate("week:", "clock:", "profile:"));
-    const offRefused = onRefused((q) => {
-      if (q.refusal?.code === "self_service_disabled") invalidate("week:");
-    });
+    if (!api || !scope || !session) return;
+    const close = activate(scope, punchSender(api), { alias: legacyScopeMatcher(session, me), claimLegacy: session.mode === "server" });
+    const offSent = onSent(() => invalidate("week:", "clock:", "profile:", "fixes"));
+    // A refusal means the screen was showing something the server does not agree with: load it again.
+    const offRefused = onRefused(() => invalidate("week:", "clock:"));
     return () => {
       offSent();
       offRefused();
       close();
     };
-  }, [api, scope]);
+    // `me` only matters through `scope` here.
+  }, [api, scope, session]);
+
+  // Back in front, or the server is reachable again: what the screens show may be old.
+  useEffect(() => {
+    if (!session) return;
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") invalidate("week:", "clock:");
+    });
+    let was = net.online;
+    const off = onNetChange(() => {
+      if (net.online && !was) invalidate("");
+      was = net.online;
+    });
+    return () => {
+      sub.remove();
+      off();
+    };
+  }, [session]);
 
   const signOut = useCallback(async () => {
     newEpoch();
     deactivate();
-    const tok = await secure.get(TOKEN_KEY);
-    if (session?.mode === "server" && session.provider === "better-auth" && tok) await betterAuthSignOut(session.url, tok);
+    if (session?.mode === "server" && session.provider === "better-auth" && scope) {
+      const tok = await tokenOf(scope);
+      if (tok) await betterAuthSignOut(session.url, tok);
+    }
     if (session?.mode === "demo") {
       // The demo's data is thrown away, and its punches with it. A real account's unsent
       // punches are never deleted here: they wait on the phone for that account's next sign-in.
@@ -95,29 +126,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await purgeScope(DEMO_SCOPE);
       simulateOffline(false);
     }
-    await secure.del(TOKEN_KEY);
-    await AsyncStorage.multiRemove([SESSION_KEY, ME_KEY]);
+    await forgetAccount();
     clearCache();
     setCacheScope(null);
     void setClockOrigin(null);
     setNeedsLogin(false);
     setMe(null);
     setSession(null);
-  }, [session]);
+  }, [session, scope]);
 
   const signedIn = useCallback(
     async (s: Session, token: string | null) => {
       const before = scopeOf(session, me);
-      const previous = await secure.get(TOKEN_KEY);
       newEpoch();
       deactivate();
       try {
-        if (token) await secure.set(TOKEN_KEY, token);
-        const client = makeClient(s, () => undefined);
-        const m = await client.me();
-        const sc = scopeOf(s, m);
-        await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(s));
-        await AsyncStorage.setItem(ME_KEY, JSON.stringify(m));
+        const { me: m, scope: sc } = await persistSignIn(s, token);
         if (before && before !== sc) clearCache(before);
         setCacheScope(sc);
         void setClockOrigin(originOf(s));
@@ -126,9 +150,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSession(s);
         return m;
       } catch (e) {
-        // The sign-in did not go through: put the previous account back exactly as it was.
+        // The sign-in did not go through: the previous account goes on (a new client is made for it, since
+        // the one before was retired by newEpoch).
         newEpoch();
-        if (token) await (previous != null ? secure.set(TOKEN_KEY, previous) : secure.del(TOKEN_KEY)).catch(() => undefined);
         setSession((cur) => (cur ? { ...cur } : cur));
         throw e;
       }
@@ -140,9 +164,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await signedIn({ mode: "demo" }, null);
   }, [signedIn]);
 
-  return (
-    <SessionCtx.Provider value={{ ready, session, api, me, scope, needsLogin, startDemo, signedIn, signOut, setMe }}>{children}</SessionCtx.Provider>
-  );
+  return <SessionCtx.Provider value={{ ready, session, api, me, scope, needsLogin, startDemo, signedIn, signOut }}>{children}</SessionCtx.Provider>;
 }
 
 export function useSession(): Ctx {

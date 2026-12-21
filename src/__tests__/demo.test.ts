@@ -53,20 +53,65 @@ describe("offline-sync contract", () => {
     expect(p.local_min % 1440).toBe(tunisNow(Date.parse(t)).minute);
   });
 
-  it("refuses a wrong sequence only on the live tap, never for a punch sent from the queue", async () => {
-    const body = { direction: "break_end", client_id: "offline-0002", occurred_at: ago(90) };
-    await expect(clock({ ...body, queued: false })).rejects.toMatchObject({ status: 409, code: "not_on_break" });
-    const p = await clock({ ...body, queued: true });
-    expect(p.flags).toEqual(expect.arrayContaining(["offline", "out_of_order"]));
+  it("refuses a wrong sequence only when the employee is in front of the screen: not queued, and made within the last minute", async () => {
+    // Live: just made, not from the queue.
+    await expect(clock({ direction: "break_end", client_id: "live-000001", occurred_at: ago(0), queued: false })).rejects.toMatchObject({ status: 409, code: "not_on_break" });
+    // From the queue: recorded, and whoever reads it is told.
+    const q = await clock({ direction: "break_end", client_id: "queued-0001", occurred_at: ago(0.5), queued: true });
+    expect(q.flags).toContain("sequence_conflict");
+    expect(q.voided_at).toBeNull();
+    // Not marked queued but made 90 minutes ago: nobody is in front of that answer any more. Recorded too.
+    const late = await clock({ direction: "out", client_id: "late-000001", occurred_at: ago(90), queued: false });
+    expect(late.flags).toEqual(expect.arrayContaining(["offline", "out_of_order"]));
   });
 
-  it("records the receive time when the phone's clock is ahead, or the punch too old", async () => {
-    const ahead = await clock({ direction: "in", client_id: "skewed-0001", occurred_at: ago(-30) });
-    expect(ahead.flags).toContain("clock_skew");
-    expect(Math.abs(Date.parse(ahead.occurred_at) - Date.now())).toBeLessThan(5_000);
-    const old = await clock({ direction: "out", client_id: "ancient-0001", occurred_at: ago(60 * 72) });
+  it("B1: a time it cannot believe does not count: the punch is kept voided with a correction request for the manager", async () => {
+    // The phone's clock is 30 minutes ahead and sent_at shows it: corrected, counted.
+    const ahead = await clock({ direction: "in", client_id: "skewed-0001", occurred_at: ago(-30), sent_at: ago(-30) });
+    // sent_at agrees with the server, so this claim really is 30 minutes in the future: not believed.
+    const skew = await clock({ direction: "in", client_id: "skewed-0002", occurred_at: ago(-30), sent_at: ago(0) });
+    expect(skew.flags).toContain("clock_skew");
+    expect(skew.voided_at).not.toBeNull();
+    expect(skew.fix_request_id).toBeTruthy();
+    expect(ahead.flags).toContain("clock_corrected");
+    expect(ahead.voided_at).toBeNull();
+    const old = await clock({ direction: "out", client_id: "ancient-0001", occurred_at: ago(60 * 73), sent_at: ago(0) });
     expect(old.flags).toContain("time_adjusted");
-    expect(Math.abs(Date.parse(old.occurred_at) - Date.now())).toBeLessThan(5_000);
+    expect(old.voided_at).not.toBeNull();
+    expect(old.fix_request_id).toBeTruthy();
+    // Neither is in the timesheet; both are in the employee's correction requests, pending.
+    expect((await todays()).map((p) => p.client_id)).toEqual(["skewed-0001"]);
+    const fixes = await api.myFixRequests();
+    expect(fixes.map((f) => f.id).sort()).toEqual([skew.fix_request_id, old.fix_request_id].sort());
+    expect(fixes.every((f) => f.status === "pending")).toBe(true);
+    // A retry gets the same held punch back, and no second request.
+    const again = await clock({ direction: "in", client_id: "skewed-0002", occurred_at: ago(-30), sent_at: ago(0) });
+    expect(again).toMatchObject({ id: skew.id, replayed: true, fix_request_id: skew.fix_request_id });
+    expect(await api.myFixRequests()).toHaveLength(2);
+    // 72 hours is still believed (Friday evening to Monday morning).
+    const weekend = await clock({ direction: "in", client_id: "weekend-0001", occurred_at: ago(60 * 70), sent_at: ago(0), queued: true });
+    expect(weekend.voided_at).toBeNull();
+  });
+
+  it("elapsed_ms wins over the phone's wall clock", async () => {
+    // The phone's clock is 3 hours behind; its uptime says the punch was made 10 minutes ago.
+    const claim = ago(190);
+    const p = await clock({ direction: "in", client_id: "uptime-0001", occurred_at: claim, sent_at: ago(180), elapsed_ms: 10 * 60_000, queued: true });
+    expect(p.flags).toEqual(expect.arrayContaining(["clock_corrected", "offline"]));
+    expect(Math.abs(Date.parse(p.occurred_at) - (Date.now() - 10 * 60_000))).toBeLessThan(5_000);
+    expect(p.claimed_at).toBe(claim);
+    expect(p.voided_at).toBeNull();
+    // Changing the phone's time before punching changes nothing: same elapsed, absurd claim.
+    const cheat = await clock({ direction: "out", client_id: "uptime-0002", occurred_at: ago(60 * 8), sent_at: ago(60 * 8), elapsed_ms: 1_000, queued: true });
+    expect(Math.abs(Date.parse(cheat.occurred_at) - Date.now())).toBeLessThan(5_000);
+    expect(cheat.flags).toContain("clock_corrected");
+  });
+
+  it("a retry must repeat the same time: another time under the same client_id is a conflict", async () => {
+    const t = ago(20);
+    await clock({ direction: "in", client_id: "same-claim-1", occurred_at: t, queued: true });
+    await expect(clock({ direction: "in", client_id: "same-claim-1", occurred_at: ago(5), queued: true })).rejects.toMatchObject({ status: 409, code: "client_id_conflict" });
+    await expect(clock({ direction: "in", client_id: "same-claim-1", occurred_at: t, queued: true, sent_at: ago(0), elapsed_ms: 99 })).resolves.toMatchObject({ replayed: true });
   });
 
   it("merges the same action made twice into one punch", async () => {
@@ -74,6 +119,9 @@ describe("offline-sync contract", () => {
     const second = await clock({ direction: "in", client_id: "double-tap-2" });
     expect(second).toMatchObject({ id: first.id, merged_into: first.id, client_id: "double-tap-1" });
     expect((await todays()).filter((p) => p.direction === "in")).toHaveLength(1);
+    // The retry of the second finds its own (voided) copy and is answered with the punch that counts.
+    const retry = await clock({ direction: "in", client_id: "double-tap-2" });
+    expect(retry).toMatchObject({ id: first.id, merged_into: first.id, replayed: true });
   });
 
   it("flags an imprecise or simulated position without refusing", async () => {

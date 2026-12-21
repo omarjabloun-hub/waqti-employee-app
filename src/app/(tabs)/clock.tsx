@@ -2,7 +2,7 @@
    shift, the running time, and today's punches with their sync status. */
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import type { Direction } from "../../../vendor/api-client/index.ts";
 import { useLang } from "../../i18n/lang";
@@ -10,9 +10,10 @@ import { fmt, type Key } from "../../i18n/strings";
 import { locateForPunch, type GeoResult } from "../../lib/location";
 import { absMin, addDays, hhmm, mondayOf, tunisNow } from "../../lib/time";
 import { net } from "../../offline/net";
-import { confirmSeen, enqueue, newClientId, release, useOutbox, waitSettled } from "../../offline/outbox";
+import { LIVE_DEADLINE_MS, confirmSeen, enqueue, newClientId, release, toldSaved, useOutbox, waitSettled } from "../../offline/outbox";
 import { clockOffset } from "../../offline/serverClock";
-import { buildEvents, summarize } from "../../offline/timeline";
+import { buildEvents, summarize, type Ev } from "../../offline/timeline";
+import { uptimeNow } from "../../offline/uptime";
 import { useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
@@ -22,8 +23,22 @@ import { Button, Card, Chip, Notice, Row, Screen, Sheet, Skeleton, Txt, ltr, use
 import { DataAge, SyncPanel } from "../../ui/sync";
 import { radius, space, usePalette } from "../../ui/theme";
 
-/** How long the screen waits for the server's answer before saying "saved on the phone". */
-const ANSWER_WAIT_MS = 6_000;
+/** How long the screen waits for the server's answer before saying "saved on the phone": a little more than the
+    outbox gives a live send, so the outbox's own verdict normally comes first. */
+const ANSWER_WAIT_MS = LIVE_DEADLINE_MS + 2_000;
+
+/** What the server noted about a punch, in the employee's words. Flags without a line here are for the manager only. */
+const FLAG_NOTES: Record<string, Key> = {
+  clock_corrected: "flag_clock_corrected",
+  offline: "flag_offline",
+  sequence_conflict: "flag_sequence_conflict",
+  outside_geofence: "flag_outside_geofence",
+  position_missing: "flag_position_missing",
+  position_imprecise: "flag_position_imprecise",
+  position_mocked: "flag_position_mocked",
+  self_service_disabled: "flag_self_service_disabled",
+  week_approved: "flag_week_approved",
+};
 
 function useNowMinute() {
   const [now, setNow] = useState(() => tunisNow());
@@ -49,10 +64,14 @@ export default function ClockScreen() {
   const week = useResource(`week:${mon}`, () => api.myWeek(mon));
   const prevWeek = useResource(`week:${prevMon}`, () => (prevMon === mon ? api.myWeek(mon) : api.myWeek(prevMon)));
   const shifts = useResource(`clock:shifts:${today}`, () => api.myShifts({ from: yesterday, to: today }));
+  // Correction requests: a punch the server keeps "to validate" leaves the list once its request is decided.
+  const fixes = useResource("fixes", () => api.myFixRequests());
   const box = useOutbox();
 
   const [confirm, setConfirm] = useState<Direction | null>(null);
   const [busy, setBusy] = useState(false);
+  // The guard against a double tap must not wait for a render: two taps can land in the same frame.
+  const busyRef = useRef(false);
   const [geo, setGeo] = useState<GeoResult | "locating" | null>(null);
 
   const nowAbs = absMin(now.date, now.minute);
@@ -60,8 +79,9 @@ export default function ClockScreen() {
   // One list: the server's punches and the phone's queue, each punch once.
   const { events, confirmed } = useMemo(() => {
     const days = [...(prevWeek.data?.days ?? []), ...(week.data?.days ?? [])].filter((d) => d.date === today || d.date === yesterday);
-    return buildEvents(days, box.items);
-  }, [week.data, prevWeek.data, box.items, today, yesterday]);
+    return buildEvents(days, box.items, { fixes: fixes.data });
+    // `now` is here so that the estimated time of punches still on the phone follows the clock.
+  }, [week.data, prevWeek.data, fixes.data, box.items, today, yesterday, now.minute]);
   // Confirmed punches that the server's list now shows can leave the phone's queue.
   useEffect(() => {
     if (confirmed.length) confirmSeen(confirmed);
@@ -74,41 +94,57 @@ export default function ClockScreen() {
   const devicesOnly = me?.tenant?.clock_mode === "devices";
 
   async function punch(direction: Direction) {
-    if (!scope || busy) return;
+    if (!scope || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const client_id = newClientId();
-    // The phone's time at the tap. It is sent as it is at every attempt; the server corrects a wrong phone clock.
-    const at = new Date().toISOString();
-    // 1. Saved on the phone before anything else (position, network).
-    let durable = true;
     try {
-      ({ durable } = await enqueue(
-        { scope, direction, client_id, occurred_at: at, device_at: at, clock_offset_ms: clockOffset() },
-        { awaitingFix: true },
-      ));
-    } catch {
-      durable = false;
+      const client_id = newClientId();
+      // The moment of the tap, on the phone's two clocks: the wall clock (sent as it is at every attempt; the
+      // server corrects a wrong one) and the uptime clock (tells the server how long ago it was).
+      const at = new Date().toISOString();
+      const up = uptimeNow();
+      // 1. Saved on the phone before anything else (position, network).
+      let durable = true;
+      try {
+        ({ durable } = await enqueue(
+          { scope, direction, client_id, occurred_at: at, device_at: at, clock_offset_ms: clockOffset(), mono_ms: up?.ms, boot_id: up?.boot },
+          { awaitingFix: true },
+        ));
+      } catch {
+        durable = false;
+      }
+      setConfirm(null);
+      if (!durable) toast(t("storage_write"), "danger");
+      // 2. The position, then the punch may leave.
+      setGeo("locating");
+      const g = await locateForPunch();
+      setGeo(g);
+      await release(client_id, g.status === "ok" ? g.fix : undefined);
+      // 3. Tell the employee what happened. Offline we do not make them wait.
+      const q = net.online ? await waitSettled(client_id, ANSWER_WAIT_MS) : undefined;
+      if (q?.status === "sent") {
+        if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        toast(t(`saved_${direction}` as Key));
+      } else if (q?.status === "held") {
+        // Recorded, but its time could not be believed: it is shown "to validate" with the reason.
+        if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        toast(t("saved_held"), "warning");
+      } else if (q?.status === "refused") {
+        // The reason is shown with the refused punch, below the buttons; the screen reloads what the server has.
+        if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      } else {
+        // From here on the employee has been told "saved, it will be sent": the punch is a queued one, never
+        // again a live one that the server could refuse for its place in the sequence.
+        toldSaved(client_id);
+        if (durable) {
+          if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          toast(t("saved_offline"), "info");
+        }
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-    setConfirm(null);
-    if (!durable) toast(t("storage_write"), "danger");
-    // 2. The position, then the punch may leave.
-    setGeo("locating");
-    const g = await locateForPunch();
-    setGeo(g);
-    await release(client_id, g.status === "ok" ? g.fix : undefined);
-    // 3. Tell the employee what happened. Offline we do not make them wait.
-    const q = net.online ? await waitSettled(client_id, ANSWER_WAIT_MS) : undefined;
-    if (q?.status === "sent") {
-      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast(t(`saved_${direction}` as Key));
-    } else if (q?.status === "refused") {
-      // The reason is shown with the refused punch, below the buttons.
-      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    } else if (durable) {
-      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      toast(t("saved_offline"), "info");
-    }
-    setBusy(false);
   }
 
   const loading = !week.data && week.loading;
@@ -121,7 +157,9 @@ export default function ClockScreen() {
       right={<HeaderActions />}
       onRefresh={() => {
         void week.reload();
+        void prevWeek.reload();
         void shifts.reload();
+        void fixes.reload();
       }}
       refreshing={week.loading && !!week.data}
     >
@@ -195,14 +233,7 @@ export default function ClockScreen() {
         ) : shown.length === 0 ? (
           <Txt tone="textMuted">{t("no_punch")}</Txt>
         ) : (
-          shown.map((e) => (
-            <Row key={e.key} gap={space.m} style={{ minHeight: 40 }}>
-              <Txt w="semibold" num style={{ width: 56 }}>{ltr(hhmm(e.minute % 1440))}</Txt>
-              <Txt style={{ flex: 1 }}>{e.direction ? t(`dir_${e.direction}` as Key) : "—"}</Txt>
-              <Txt v="caption" tone="textMuted">{t(`src_${e.source}` as Key)}</Txt>
-              {e.sync === "pending" ? <Chip tone="warning" icon="sync" label={t("pending")} /> : <Chip tone="success" icon="check" label={t("synced")} />}
-            </Row>
-          ))
+          shown.map((e) => <PunchLine key={e.key} e={e} />)
         )}
         <Txt v="caption" tone="textMuted">{t("geo_note")}</Txt>
       </Card>
@@ -222,6 +253,33 @@ export default function ClockScreen() {
         </Row>
       </Sheet>
     </Screen>
+  );
+}
+
+/** One punch of the day: its time, what it was, and where it stands (sent, on the phone, to validate, blocked). */
+function PunchLine({ e }: { e: Ev }) {
+  const { t } = useLang();
+  const notes = e.flags.map((f) => FLAG_NOTES[f]).filter((k): k is Key => !!k);
+  const chip =
+    e.sync === "sent" ? null
+    : e.sync === "held" ? <Chip tone="warning" icon="alert" label={t("held")} />
+    : e.sync === "blocked" ? <Chip tone="danger" icon="alert" label={t("blocked")} />
+    : <Chip tone="warning" icon="sync" label={t("pending")} />;
+  return (
+    <View style={{ gap: space.xs, minHeight: 40, justifyContent: "center" }}>
+      <Row gap={space.m}>
+        <Txt w="semibold" num tone={e.sync === "held" ? "textMuted" : "text"} style={{ width: 56 }}>{ltr(hhmm(e.minute % 1440))}</Txt>
+        <Txt tone={e.sync === "held" ? "textMuted" : "text"} style={{ flex: 1 }}>{e.direction ? t(`dir_${e.direction}` as Key) : "—"}</Txt>
+        <Txt v="caption" tone="textMuted">{t(`src_${e.source}` as Key)}</Txt>
+        {e.sync === "sent" && <Chip tone="success" icon="check" label={t("synced")} />}
+      </Row>
+      {(chip || notes.length > 0) && (
+        <View style={{ paddingStart: 56 + space.m, gap: space.xs, alignItems: "flex-start" }}>
+          {chip}
+          {notes.length > 0 && <Txt v="caption" tone="textMuted">{notes.map((k) => t(k)).join(" · ")}</Txt>}
+        </View>
+      )}
+    </View>
   );
 }
 

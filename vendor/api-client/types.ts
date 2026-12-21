@@ -190,23 +190,90 @@ export interface Punch {
   voided_at: string | null;
   void_reason: string | null;
   note: string | null;
-  /** Offline-sync contract (optional until every server has it): the phone's idempotency key. */
-  client_id?: string | null;
-  /** When the server received the punch (occurred_at is when it was made). */
-  received_at?: string;
-  flags?: PunchFlag[];
-  /** The phone's time when the server recorded its own instead (see flags). */
-  claimed_at?: string | null;
-  accuracy_m?: number | null;
-  mocked?: boolean | null;
-  duplicate_of?: Uuid | null;
-  /** True when this client_id was already recorded: the stored punch is returned, nothing new is created. */
-  replayed?: boolean;
-  /** The request was the same action as an existing punch: that punch is returned (its id, time and client_id). */
-  merged_into?: Uuid;
+  /** The app's idempotency key (punches made on the phone). */
+  client_id: string | null;
+  /** When the server got the punch; `occurred_at` is when it happened. */
+  received_at: string;
+  /** The phone's time when it was not believed (`clock_skew`, `time_adjusted`). */
+  claimed_at: string | null;
+  flags: PunchFlag[];
+  accuracy_m: number | null;
+  mocked: boolean | null;
+  /** A voided phone punch that was the same action as this other punch. */
+  duplicate_of: Uuid | null;
+  /** The fix request filed for a phone punch whose time was not believed (`clock_skew`, `time_adjusted`). */
+  fix_request_id: Uuid | null;
 }
 
-export type PunchFlag = "offline" | "time_adjusted" | "clock_skew" | "position_imprecise" | "position_mocked" | "out_of_order";
+/**
+ * What a manager should know about a punch.
+ * - `offline`: made more than 2 minutes before it reached the server
+ * - `clock_corrected`: the phone's clock was off; the time was corrected with `sent_at` (the phone's own time is in `claimed_at`)
+ * - `clock_skew`: the time was in the future. The punch does NOT count (`voided_at` is set) and a fix request was filed (`fix_request_id`)
+ * - `time_adjusted`: the time was over 72 h old. Same: not counted, fix request filed
+ * - `out_of_order`: landed before punches already recorded
+ * - `sequence_conflict`: does not follow from the punches around it. Not stored: worked out each time the punch is read, so it can appear or go away
+ * - `position_imprecise`: accuracy worse than 100 m
+ * - `position_mocked`: Android reported a fake-GPS position
+ * - `outside_geofence`, `position_missing`, `self_service_disabled`: a queued punch that a live one would have been refused for
+ * - `week_approved`: landed in a week that was already approved
+ * - `duplicate`: a voided copy of another punch (`duplicate_of`)
+ *
+ * The server may add flags: treat unknown values as plain text.
+ */
+export type PunchFlag =
+  | "offline"
+  | "clock_corrected"
+  | "clock_skew"
+  | "time_adjusted"
+  | "out_of_order"
+  | "sequence_conflict"
+  | "position_imprecise"
+  | "position_mocked"
+  | "outside_geofence"
+  | "position_missing"
+  | "self_service_disabled"
+  | "week_approved"
+  | "duplicate"
+  | (string & {});
+
+/** Body of `POST /v1/me/punches`. Everything but `direction` is optional. */
+export interface ClockRequest {
+  direction?: Direction;
+  /** Idempotency key, 8 to 64 of `[A-Za-z0-9_-]`, one per action. Send it again, with the same `occurred_at`, on a retry. */
+  client_id?: string;
+  /** RFC 3339, the phone's time when the punch was made. Absent: now. */
+  occurred_at?: string;
+  /** RFC 3339, the phone's clock at this send attempt (set it anew on each try): lets the server correct a phone clock that is off. */
+  sent_at?: string;
+  /**
+   * The punch comes from the offline queue: nobody is in front of the screen.
+   * It is then never refused for its order, its position or the company's
+   * clock mode; it is recorded and flagged for the manager instead.
+   */
+  queued?: boolean;
+  latitude?: number;
+  longitude?: number;
+  accuracy_m?: number;
+  /** Android's fake-GPS flag. */
+  mocked?: boolean;
+  /** At most 32 characters (longer is cut). */
+  app_version?: string;
+}
+
+/**
+ * Answer of `POST /v1/me/punches` (always 200 when something was stored or found).
+ * - `replayed`: this `client_id` was already recorded, nothing new was stored.
+ * - `merged_into`: the request was the same action as an existing punch (a
+ *   double tap, or the same arrival badged on a clock). The punch returned is
+ *   normally that one, so its `id`, time, source and `client_id` are its own.
+ * - `voided_at` set with `fix_request_id`: the time was not believed, the
+ *   punch does not count until a manager accepts the fix request.
+ */
+export interface PunchAck extends Punch {
+  replayed?: true;
+  merged_into?: Uuid;
+}
 
 /** Externally tagged, as serde writes the time engine's enum. */
 export type Anomaly =
@@ -231,8 +298,16 @@ export interface DayPunch {
   source: Punch["source"];
   verify_mode: string | null;
   note: string | null;
-  client_id?: string | null;
-  flags?: PunchFlag[];
+  /** The app's idempotency key: match a queued punch to this list with it. */
+  client_id: string | null;
+  flags: PunchFlag[];
+  received_at: string;
+  /** Minutes between the punch and its arrival on the server (offline punches). */
+  received_after_min: number;
+  /** The phone's own time when it was corrected (`clock_corrected`). */
+  claimed_at: string | null;
+  /** Deserves a manager's look: received over 30 min late, out of sequence, doubtful position… */
+  needs_review: boolean;
 }
 
 export interface DayView {
@@ -286,6 +361,8 @@ export interface WeekSheet {
   status: "open" | "approved" | "reopened";
   decided_at: string | null;
   approved_totals: Totals | null;
+  /** Punches of the week with `needs_review`. Information: approval does not depend on it. */
+  flagged_punches: number;
 }
 
 export interface TeamWeek {
@@ -293,6 +370,8 @@ export interface TeamWeek {
   employees: number;
   approved: number;
   to_fix: number;
+  /** People with at least one punch that deserves a look. */
+  flagged: number;
   sheets: WeekSheet[];
 }
 

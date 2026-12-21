@@ -124,7 +124,7 @@ export function createClient(o: ClientOptions) {
     punches: (q: { from: string; to: string; employee_id?: string; include_voided?: boolean }) => get<T.Punch[]>("/v1/punches", q),
     addPunch: (b: { employee_id: string; date: string; time: string; direction?: T.Direction; reason: string }) => post<T.Punch>("/v1/punches", b),
     voidPunch: (id: string, reason: string) => post<T.Punch>(`/v1/punches/${id}/void`, { reason }),
-    clock: (b: { direction?: T.Direction; latitude?: number; longitude?: number }) => post<T.Punch>("/v1/me/punches", b),
+    clock: (b: T.ClockRequest) => post<T.PunchAck>("/v1/me/punches", b),
 
     teamWeek: (q: { week_start: string; site_id?: string; team?: string; only_issues?: boolean }) => get<T.TeamWeek>("/v1/timesheets", q),
     week: (employeeId: string, weekStart: string) => get<T.WeekSheet>(`/v1/timesheets/${employeeId}/${weekStart}`),
@@ -141,7 +141,7 @@ export function createClient(o: ClientOptions) {
     checkWeek: (weekStart: string) => get<T.PlanIssue[]>("/v1/shifts/check", { week_start: weekStart }),
     publishWeek: (weekStart: string, acceptWarnings = false) =>
       post<{ published: number; warnings: T.PlanIssue[] }>("/v1/shifts/publish", { week_start: weekStart, accept_warnings: acceptWarnings }),
-    copyWeek: (fromWeek: string, toWeek: string) => post<{ created: number }>("/v1/shifts/copy-week", { from_week: fromWeek, to_week: toWeek }),
+    copyWeek: (fromWeek: string, toWeek: string) => post<{ created: number; skipped_leave?: number }>("/v1/shifts/copy-week", { from_week: fromWeek, to_week: toWeek }),
     openShifts: (q: { from: string; to: string }) => get<T.ManagerOpenShift[]>("/v1/open-shifts", q),
     createOpenShift: (b: T.OpenShiftInput) => post<T.OpenShift>("/v1/open-shifts", b),
     cancelOpenShift: (id: string) => del<{ cancelled: true }>(`/v1/open-shifts/${id}`),

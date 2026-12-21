@@ -23,6 +23,12 @@ export function stamp(ms: number, lang: Lang): string {
   return at.date === tunisNow().date ? time : `${fmt.shortDate(at.date, lang)} ${time}`;
 }
 
+/** "14:05" for today, "20 déc. 14:05" for another day. */
+function when(at: { date: string; minute: number }, lang: Lang): string {
+  const time = ltr(hhmm(at.minute));
+  return at.date === tunisNow().date ? time : `${fmt.shortDate(at.date, lang)} ${time}`;
+}
+
 /** The session was refused by the server, on a read or on a punch. */
 export function useNeedsLogin() {
   const { needsLogin } = useSession();
@@ -42,6 +48,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
 
   return (
     <View style={{ gap: space.s }}>
+      {/* The phone could not read or write its storage: said first, a punch may only be in memory. */}
       {box.storageProblem && <Notice tone="danger">{t(box.storageProblem === "corrupt" ? "storage_corrupt" : "storage_write")}</Notice>}
 
       {needsLogin ? (
@@ -56,12 +63,37 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
         >
           {box.syncing && online ? t("syncing") : box.lastError && online ? t("sync_retry") : t("saved_offline")}
         </Notice>
-      ) : always ? (
+      ) : always && !box.loaded ? (
+        <Txt v="small" tone="textMuted">{t("sync_loading")}</Txt>
+      ) : always && box.refused.length === 0 ? (
         <Row gap={space.s}>
           <Icon name="check" size={18} color={c.success} />
           <Txt v="small" style={{ flex: 1 }}>{t("sync_all_sent")}</Txt>
         </Row>
       ) : null}
+
+      {box.blocked.map((q) => {
+        const at = localOf(q.occurred_at);
+        return (
+          <Notice key={q.client_id} tone="danger" title={`${t(`dir_${q.direction}` as Key)} ${when(at, lang)} · ${t("blocked_title")}`}>
+            {`${t(q.blocked?.reason === "invalid" ? "blocked_invalid_text" : "blocked_text")}${q.blocked?.status ? ` (${ltr(`HTTP ${q.blocked.status}`)})` : ""}`}
+          </Notice>
+        );
+      })}
+
+      {box.held.map((q) => {
+        const at = q.server?.local_date && q.server.local_min !== undefined ? { date: q.server.local_date, minute: q.server.local_min } : localOf(q.occurred_at);
+        return (
+          <Notice
+            key={q.client_id}
+            tone="warning"
+            title={`${t(`dir_${q.direction}` as Key)} ${when(at, lang)} · ${t("held")}`}
+            action={<Button kind="ghost" label={t("remove")} onPress={() => void dismiss(q.client_id)} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />}
+          >
+            {t("held_text")}
+          </Notice>
+        );
+      })}
 
       {box.refused.map((q) => {
         const at = localOf(q.occurred_at);
@@ -70,7 +102,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
           <Notice
             key={q.client_id}
             tone="danger"
-            title={`${t(`dir_${q.direction}` as Key)} ${ltr(hhmm(at.minute))} · ${t("refused_title")}`}
+            title={`${t(`dir_${q.direction}` as Key)} ${when(at, lang)} · ${t("refused_title")}`}
             action={<Button kind="ghost" label={t("remove")} onPress={() => void dismiss(q.client_id)} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />}
           >
             {`${why} ${t("refused_help")}`}
@@ -82,7 +114,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
 
       {box.others > 0 && <Txt v="caption" tone="textMuted">{`${box.others} ${t("others_pending")}`}</Txt>}
 
-      {(always || box.unsent > 0 || needsLogin) && (
+      {(always || box.unsent > 0 || needsLogin) && box.loaded && (
         <Txt v="caption" tone="textMuted">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>
       )}
     </View>

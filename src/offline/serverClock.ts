@@ -76,6 +76,14 @@ export function clockOffset(now = Date.now()): number {
   return Math.abs(rec.offset_ms) >= SKEW_MIN_MS ? rec.offset_ms : 0;
 }
 
+/** The measured difference server − phone, however small, when the measure is fresh; 0 when unknown.
+    For estimating when a punch that is still on the phone happened in the server's terms. */
+export function measuredOffset(now = Date.now()): number {
+  if (!rec || rec.offset_ms === null || rec.offset_at === null) return 0;
+  const age = now - rec.offset_at;
+  return age < -SKEW_MIN_MS || age > SKEW_MAX_AGE_MS ? 0 : rec.offset_ms;
+}
+
 export function useServerClock() {
   return useSyncExternalStore(
     (l) => {

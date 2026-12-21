@@ -5,13 +5,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type * as T from "../../vendor/api-client/index.ts";
 import { addDays, mondayOf, tunisNow } from "../lib/time";
-import { net } from "../offline/net";
+import { linkUp } from "../offline/net";
 
-const KEY = "waqti.demo.v3";
+const KEY = "waqti.demo.v4";
 
 type DPunch = {
   id: string; date: string; minute: number; direction: T.Direction; source: T.Punch["source"]; at: string;
   client_id?: string; received_at?: string; flags?: T.PunchFlag[];
+  /** Kept without counting: its time was not believed (fix_request_id), or it was the same action as another punch (duplicate_of). */
+  voided?: boolean; claimed_at?: string; fix_request_id?: string; duplicate_of?: string; accuracy_m?: number; mocked?: boolean;
 };
 type DShift = { id: string; day: string; start_min: number; end_min: number; break_min: number; role: string | null };
 type State = {
@@ -59,6 +61,9 @@ function patternFor(weekOffset: number, dow: number): [number, number, number] |
   return dow < 3 ? [6 * 60, 14 * 60, 30] : [14 * 60, 22 * 60, 30];
 }
 
+/** The instant of a company-local date + minute (Tunis is UTC+1 all year). */
+const instant = (date: string, minute: number) => new Date(Date.parse(`${date}T00:00:00Z`) + (minute - 60) * 60_000).toISOString();
+
 function seed(): State {
   const { date: today } = tunisNow();
   const mon = mondayOf(today);
@@ -77,8 +82,8 @@ function seed(): State {
   for (const s of past) {
     const inAt = s.start_min + jitter[j++ % jitter.length];
     const outAt = s.end_min + Math.abs(jitter[j++ % jitter.length]);
-    punches.push({ id: id("p"), date: s.day, minute: inAt, direction: "in", source: j % 3 ? "device" : "mobile", at: "" });
-    if (s.day !== missing) punches.push({ id: id("p"), date: s.day, minute: outAt, direction: "out", source: "device", at: "" });
+    punches.push({ id: id("p"), date: s.day, minute: inAt, direction: "in", source: j % 3 ? "device" : "mobile", at: instant(s.day, inAt) });
+    if (s.day !== missing) punches.push({ id: id("p"), date: s.day, minute: outAt, direction: "out", source: "device", at: instant(s.day, outAt) });
   }
   const created = new Date().toISOString();
   const leaves: T.LeaveRequest[] = [
@@ -120,7 +125,7 @@ export async function resetDemo() {
 
 function dayView(s: State, date: string, today: string): T.DayView {
   const shift = s.shifts.find((x) => x.day === date) ?? null;
-  const ps = s.punches.filter((p) => p.date === date).sort((a, b) => a.minute - b.minute);
+  const ps = s.punches.filter((p) => p.date === date && !p.voided).sort((a, b) => a.minute - b.minute);
   const pairs: [number, number][] = [];
   let open: number | null = null;
   let breaks = 0;
@@ -149,7 +154,14 @@ function dayView(s: State, date: string, today: string): T.DayView {
   return {
     date,
     shift: shift ? { employee_id: EMP, day: date, start_min: shift.start_min, end_min: shift.end_min, break_min: shift.break_min } : null,
-    punches: ps.map((p) => ({ id: p.id, minute: p.minute, time: hhmm(p.minute), direction: p.direction, source: p.source, verify_mode: null, note: null, client_id: p.client_id ?? null, flags: p.flags ?? [] })),
+    punches: ps.map((p) => {
+      const after = p.at && p.received_at ? Math.max(0, Math.round((Date.parse(p.received_at) - Date.parse(p.at)) / 60_000)) : 0;
+      return {
+        id: p.id, minute: p.minute, time: hhmm(p.minute), direction: p.direction, source: p.source, verify_mode: null, note: null,
+        client_id: p.client_id ?? null, flags: p.flags ?? [], received_at: p.received_at ?? p.at, received_after_min: after,
+        claimed_at: p.claimed_at ?? null, needs_review: needsReview(p.flags ?? [], after),
+      };
+    }),
     pairs,
     worked: Math.max(0, worked),
     late,
@@ -192,6 +204,7 @@ function week(s: State, ws: string): T.WeekSheet {
     status: ws < mondayOf(addDays(today, -7)) ? "approved" : "open",
     decided_at: null,
     approved_totals: null,
+    flagged_punches: days.reduce((a, d) => a + d.punches.filter((p) => p.needs_review).length, 0),
   };
 }
 
@@ -213,34 +226,67 @@ function balances(s: State): T.Balance[] {
   });
 }
 
-/** The last punch at or before an instant (within the last 20 h): what the state machine starts from. */
-function lastDirection(s: State, atMs = Date.now()): T.Direction | null {
-  const at = tunisNow(atMs);
-  const atAbs = Date.parse(`${at.date}T00:00:00Z`) / 60000 + at.minute;
-  const recent = s.punches
-    .map((p) => ({ p, abs: Date.parse(`${p.date}T00:00:00Z`) / 60000 + p.minute }))
-    .filter((x) => x.abs > atAbs - 20 * 60 && x.abs <= atAbs)
-    .sort((a, b) => a.abs - b.abs);
-  return recent.length ? recent[recent.length - 1].p.direction : null;
-}
-
-// Offline-sync contract (same rules as the real API, see docs/OFFLINE-SYNC.md).
+// Offline-sync contract: the same rules as the real API (services/core-api/src/modules/clocking.rs).
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const DIRECTIONS: T.Direction[] = ["in", "out", "break_start", "break_end"];
-/** A phone time this far in the future is a wrong clock: the receive time is recorded instead. */
-const MAX_FUTURE_MS = 2 * 60_000;
-/** A phone time older than this is not trusted either. */
-const MAX_AGE_MS = 48 * 3600_000;
-/** Older than this on arrival: the punch was made offline (flagged, and never refused for its place in the sequence). */
+/** A phone clock may differ from the server's by this much and still be believed. */
+const CLOCK_TOLERANCE_MS = 2 * 60_000;
+/** A time older than this is not believed: the punch does not count until a manager accepts it. */
+const MAX_PUNCH_AGE_MS = 72 * 3600_000;
+/** A punch that happened longer ago than this was made offline. */
 const OFFLINE_AFTER_MS = 2 * 60_000;
-/** The same action twice (double tap, or a phone "in" right after the time clock's) is one punch. */
-const MERGE_MS = 60_000;
-const MERGE_DEVICE_IN_MS = 10 * 60_000;
+const LATE_AFTER_MIN = 30;
+/** Same direction as the neighbouring punch within this: a double tap. Also how recent a punch must be for its author to be in front of the screen. */
+const DOUBLE_TAP_MS = 60_000;
+/** Same direction as a neighbouring punch made on a clock or by a manager within this: one action recorded twice. */
+const SAME_ACTION_MS = 10 * 60_000;
+const SEQUENCE_WINDOW_MS = 20 * 3600_000;
+/** A retry must claim the same time as the first try, give or take this. */
+const SAME_CLAIM_MS = 5_000;
+
+const needsReview = (flags: string[], receivedAfterMin: number) =>
+  flags.some((f) => (f === "offline" ? receivedAfterMin > LATE_AFTER_MIN : !["clock_corrected", "out_of_order", "position_imprecise", "duplicate"].includes(f)));
+
+type EventTime = { at: number; claimed_at: number | null; flags: T.PunchFlag[]; trusted: boolean; propose: number };
+
+/** When a punch counts, from the phone's claim and the server's clock (clocking.rs `event_time`). */
+function eventTime(claim: number | null, sentAt: number | null, elapsedMs: number | null, now: number): EventTime {
+  if (claim === null) return { at: now, claimed_at: null, flags: [], trusted: true, propose: now };
+  const flags: T.PunchFlag[] = [];
+  let corrected = claim;
+  if (elapsedMs !== null && elapsedMs >= 0) {
+    // The phone's uptime says how long ago it happened: the server's clock minus that is the time.
+    const measured = now - elapsedMs;
+    if (Math.abs(claim - measured) > CLOCK_TOLERANCE_MS) flags.push("clock_corrected");
+    corrected = measured;
+  } else if (sentAt !== null && Math.abs(now - sentAt) > CLOCK_TOLERANCE_MS) {
+    corrected = claim + (now - sentAt);
+    flags.push("clock_corrected");
+  }
+  if (corrected > now + CLOCK_TOLERANCE_MS) return { at: now, claimed_at: claim, flags: [...flags, "clock_skew"], trusted: false, propose: now };
+  if (corrected < now - MAX_PUNCH_AGE_MS) return { at: now, claimed_at: claim, flags: [...flags, "time_adjusted"], trusted: false, propose: corrected };
+  const at = Math.min(corrected, now);
+  if (now - at > OFFLINE_AFTER_MS) flags.push("offline");
+  return { at, claimed_at: at !== claim ? claim : null, flags, trusted: true, propose: at };
+}
+
+const stateOf = (d: T.Direction | null | undefined) => (d === "in" || d === "break_end" ? "in" : d === "break_start" ? "on_break" : "out");
+
+/** Why `dir` does not follow from the punch before it (null: it does). */
+function wrongAfter(dir: T.Direction, prev: DPunch | undefined): string | null {
+  const state = stateOf(prev?.direction);
+  if (dir === "in") return state !== "out" ? "already_clocked_in" : null;
+  if (dir === "out") return state === "out" ? "not_clocked_in" : null;
+  if (dir === "break_start") return state === "on_break" ? "already_on_break" : state === "out" ? "not_clocked_in" : null;
+  return state !== "on_break" ? "not_on_break" : null;
+}
 
 const punchOut = (p: DPunch): T.Punch => ({
   id: p.id, employee_id: EMP, badge_pin: null, device_id: null, occurred_at: p.at, local_date: p.date, local_min: p.minute,
-  direction: p.direction, source: p.source, verify_mode: null, voided_at: null, void_reason: null, note: null,
-  client_id: p.client_id ?? null, received_at: p.received_at ?? p.at, flags: p.flags ?? [],
+  direction: p.direction, source: p.source, verify_mode: null, voided_at: p.voided ? (p.received_at ?? p.at) : null,
+  void_reason: p.voided ? (p.duplicate_of ? "Même pointage qu'un autre" : "Heure du téléphone non fiable : demande de correction envoyée au responsable") : null,
+  note: null, client_id: p.client_id ?? null, received_at: p.received_at ?? p.at, claimed_at: p.claimed_at ?? null, flags: p.flags ?? [],
+  accuracy_m: p.accuracy_m ?? null, mocked: p.mocked ?? null, duplicate_of: p.duplicate_of ?? null, fix_request_id: p.fix_request_id ?? null,
 });
 
 // ---- HTTP surface ----
@@ -257,6 +303,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: Rec
   const M = (m: string, p: RegExp) => (method === m ? p.exec(path) : null);
   let m: RegExpExecArray | null;
 
+  if (M("GET", /^\/healthz$/)) return { ok: true };
   if (M("GET", /^\/v1\/me$/))
     return { user_id: "demo-user", provider: "demo", email: "amira@demo.waqti.tn", tenant: TENANT, role: "employee", employee_id: EMP } satisfies T.Me;
   if (M("GET", /^\/v1\/tenant$/)) return TENANT;
@@ -273,65 +320,89 @@ async function route(method: string, path: string, q: URLSearchParams, body: Rec
     if (!DIRECTIONS.includes(dir)) throw new HttpError(422, "invalid_direction", "unknown direction");
     const cid = body.client_id;
     if (cid !== undefined && cid !== null && (typeof cid !== "string" || !CLIENT_ID.test(cid))) throw new HttpError(422, "invalid_client_id", "client_id must be 8-64 chars of [A-Za-z0-9_-]");
+    const time = (v: unknown, code: string): number | null => {
+      if (v === undefined || v === null) return null;
+      const t = typeof v === "string" ? Date.parse(v) : NaN;
+      if (Number.isNaN(t)) throw new HttpError(422, code, "must be an RFC 3339 time");
+      return t;
+    };
+    const claimed = time(body.occurred_at, "invalid_occurred_at");
+    const sentAt = time(body.sent_at, "invalid_sent_at");
+    const elapsed = typeof body.elapsed_ms === "number" && Number.isFinite(body.elapsed_ms) ? body.elapsed_ms : null;
+    const queued = body.queued === true;
+
+    // 1. Already recorded? A client_id is recorded once; a retry gets the stored punch back.
     if (typeof cid === "string") {
-      // Idempotency: a client_id is recorded once. A retry gets the stored punch back, nothing new is created.
       const dup = s.punches.find((x) => x.client_id === cid);
       if (dup) {
-        // (The real server also answers a conflict when occurred_at differs: a retry must repeat it exactly.)
-        if (dup.direction !== dir) throw new HttpError(409, "client_id_conflict", "this client_id was used for another punch");
-        return { ...punchOut(dup), replayed: true };
+        const first = Date.parse(dup.claimed_at ?? dup.at);
+        if (dup.direction !== dir || (claimed !== null && Math.abs(claimed - first) > SAME_CLAIM_MS)) throw new HttpError(409, "client_id_conflict", "this client_id was already used for another punch");
+        const kept = dup.duplicate_of ? s.punches.find((x) => x.id === dup.duplicate_of && !x.voided) : undefined;
+        return kept ? { ...punchOut(kept), replayed: true, merged_into: kept.id } : { ...punchOut(dup), replayed: true };
       }
     }
-    const received = Date.now();
-    const flags: T.PunchFlag[] = [];
-    // The phone's time is kept when it is plausible; otherwise the receive time is recorded and the punch flagged.
-    let atMs = received;
-    if (body.occurred_at !== undefined && body.occurred_at !== null) {
-      const t = typeof body.occurred_at === "string" ? Date.parse(body.occurred_at) : NaN;
-      if (Number.isNaN(t)) throw new HttpError(422, "invalid_occurred_at", "occurred_at must be an RFC 3339 time");
-      const age = received - t;
-      if (age < -MAX_FUTURE_MS) flags.push("clock_skew");
-      else if (age > MAX_AGE_MS) flags.push("time_adjusted");
-      else if (age > 0) {
-        atMs = t;
-        if (age > OFFLINE_AFTER_MS) flags.push("offline");
-      }
-    }
-    // The same action as an existing punch: nothing new is recorded, the existing punch is returned.
-    const same = s.punches.find((x) => {
-      if (x.direction !== dir || !x.at) return false;
-      const gap = Math.abs(Date.parse(x.at) - atMs);
-      return gap <= MERGE_MS || (x.source === "device" && dir === "in" && gap <= MERGE_DEVICE_IN_MS);
-    });
-    if (same) return { ...punchOut(same), merged_into: same.id };
-    const st = lastDirection(s, atMs);
-    const state = st === "in" || st === "break_end" ? "in" : st === "break_start" ? "on_break" : "out";
-    const wrong =
-      dir === "in" ? (state !== "out" ? "already_clocked_in" : null)
-      : dir === "out" ? (state === "out" ? "not_clocked_in" : null)
-      : dir === "break_start" ? (state === "on_break" ? "already_on_break" : state === "out" ? "not_clocked_in" : null)
-      : state !== "on_break" ? "not_on_break" : null;
-    if (wrong) {
-      // Only the live tap (queued: false, the employee is looking at the screen) is refused for its place in the
-      // sequence. A punch sent later from the queue is a fact of the past: recorded, and flagged for the manager.
-      if (body.queued !== true) throw new HttpError(409, wrong, wrong.replace(/_/g, " "));
-      flags.push("out_of_order");
-    }
-    if (typeof body.accuracy_m === "number" && body.accuracy_m > 100) flags.push("position_imprecise");
+
+    // 2. When it happened.
+    const now = Date.now();
+    const t = eventTime(claimed, sentAt, elapsed, now);
+    const flags: T.PunchFlag[] = [...t.flags];
+    const accuracy = typeof body.accuracy_m === "number" && Number.isFinite(body.accuracy_m) && body.accuracy_m >= 0 ? body.accuracy_m : undefined;
+    if (accuracy !== undefined && accuracy > 100) flags.push("position_imprecise");
     if (body.mocked === true) flags.push("position_mocked");
-    const at = new Date(atMs).toISOString();
-    const local = tunisNow(atMs);
+    const local = tunisNow(t.at);
+    const base = {
+      direction: dir, source: "mobile" as const, at: new Date(t.at).toISOString(), client_id: typeof cid === "string" ? cid : undefined,
+      received_at: new Date(now).toISOString(), claimed_at: t.claimed_at !== null ? new Date(t.claimed_at).toISOString() : undefined,
+      accuracy_m: accuracy, mocked: typeof body.mocked === "boolean" ? body.mocked : undefined,
+    };
+
+    // 3. A time that cannot be believed: the punch does not count. It is kept and put to the manager as a correction request.
+    if (!t.trusted) {
+      const p = tunisNow(t.propose);
+      const fix: T.FixRequest = {
+        id: id("fx"), employee_id: EMP, day: p.date, minute: p.minute, direction: dir,
+        reason: t.propose === now ? "Pointage fait sur le téléphone, dont l'horloge était fausse. L'heure proposée est celle de la réception." : "Pointage fait hors ligne sur le téléphone et reçu trop tard pour être compté.",
+        status: "pending", punch_id: null, decided_at: null, decision_note: null, created_at: new Date(now).toISOString(),
+      };
+      s.fixes.push(fix);
+      const held: DPunch = { ...base, id: id("p"), date: local.date, minute: local.minute, flags, voided: true, fix_request_id: fix.id };
+      s.punches.push(held);
+      await save();
+      return punchOut(held);
+    }
+
+    // 4. Where it lands: the punch before and the punch after that moment.
+    const line = s.punches.filter((x) => !x.voided && x.at).map((x) => ({ x, ms: Date.parse(x.at) })).sort((a, b) => a.ms - b.ms);
+    const prev = [...line].reverse().find((n) => n.ms <= t.at && n.ms > t.at - SEQUENCE_WINDOW_MS);
+    const next = line.find((n) => n.ms > t.at && n.ms < t.at + SEQUENCE_WINDOW_MS);
+    // The same action twice (double tap, or the same arrival badged on a clock): one punch.
+    for (const n of [prev, next]) {
+      if (!n || n.x.direction !== dir) continue;
+      const gap = Math.abs(t.at - n.ms);
+      if (gap <= DOUBLE_TAP_MS || (n.x.source !== "mobile" && gap <= SAME_ACTION_MS)) {
+        if (typeof cid === "string") {
+          s.punches.push({ ...base, id: id("p"), date: local.date, minute: local.minute, flags: [...flags, "duplicate"], voided: true, duplicate_of: n.x.id });
+          await save();
+        }
+        return { ...punchOut(n.x), merged_into: n.x.id };
+      }
+    }
+    // Only someone in front of the screen (not from the queue, made just now) is refused for the order.
+    // A punch from the queue is a fact of the past: recorded, and whoever reads it is told.
+    const live = !queued && (claimed === null || now - t.at <= DOUBLE_TAP_MS);
+    const wrong = wrongAfter(dir, prev?.x);
+    if (wrong && live) throw new HttpError(409, wrong, wrong.replace(/_/g, " "));
+    if (wrong) flags.push("sequence_conflict");
+    if (next) flags.push("out_of_order");
     let date = local.date;
     let minute = local.minute;
     // After midnight during a night shift, attach the punch to the shift's day.
-    const prev = s.shifts.find((x) => x.day === addDays(local.date, -1) && x.end_min > 1440);
-    if (prev && minute + 1440 <= prev.end_min + 240 && (dir !== "in" || state !== "out")) {
-      date = prev.day;
+    const night = s.shifts.find((x) => x.day === addDays(local.date, -1) && x.end_min > 1440);
+    if (night && minute + 1440 <= night.end_min + 240 && (dir !== "in" || stateOf(prev?.x.direction) !== "out")) {
+      date = night.day;
       minute += 1440;
     }
-    const abs = (d: string, m: number) => Date.parse(`${d}T00:00:00Z`) / 60000 + m;
-    if (!flags.includes("out_of_order") && s.punches.some((x) => abs(x.date, x.minute) > abs(date, minute))) flags.push("out_of_order");
-    const p: DPunch = { id: id("p"), date, minute, direction: dir, source: "mobile", at, client_id: typeof cid === "string" ? cid : undefined, received_at: new Date(received).toISOString(), flags };
+    const p: DPunch = { ...base, id: id("p"), date, minute, flags };
     s.punches.push(p);
     await save();
     return punchOut(p);
@@ -398,10 +469,12 @@ async function route(method: string, path: string, q: URLSearchParams, body: Rec
   throw new HttpError(404, "not_found", `demo: ${method} ${path}`);
 }
 
-/** A fetch() that answers from the demo state. Fails like a real network when the phone is offline. */
+/** A fetch() that answers from the demo state. The demo "server" can be reached exactly when the phone has a
+    network (so airplane mode behaves as with a real server) and no outage is being simulated; then it fails
+    like a real network. It does not read `net.online`: that is the RESULT of requests like this one. */
 export const demoFetch: typeof fetch = async (input, init) => {
   await new Promise((r) => setTimeout(r, 180));
-  if (!net.online) throw new TypeError("Network request failed");
+  if (!linkUp()) throw new TypeError("Network request failed");
   const u = new URL(String(input), "https://demo.waqti.local");
   const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
   try {
