@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ApiError } from "../../vendor/api-client/index.ts";
 import { REQUEST_TIMEOUT_MS } from "../api/http";
 import { classify } from "../offline/outbox";
@@ -31,7 +32,8 @@ function serve(answer: (n: number) => Response | Promise<Response>) {
   }) as typeof fetch;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   for (const k of Object.keys(vault)) delete vault[k];
   mockVault.gate = null;
   __resetClockForTests();
