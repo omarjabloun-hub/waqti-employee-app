@@ -26,3 +26,14 @@ describe("jwtExp", () => {
   });
   it("returns 0 on garbage", () => expect(jwtExp("nope")).toBe(0));
 });
+
+describe("authCandidates", () => {
+  const { authCandidates } = require("../auth/server");
+  it("tries the API's own origin, then auth. and app. siblings of an api. host", () => {
+    expect(authCandidates("https://api.waqti.tn")).toEqual(["https://api.waqti.tn", "https://auth.waqti.tn", "https://app.waqti.tn"]);
+  });
+  it("only the same origin for other hosts", () => {
+    expect(authCandidates("https://waqti.example.com")).toEqual(["https://waqti.example.com"]);
+    expect(authCandidates("http://192.168.1.10:8080")).toEqual(["http://192.168.1.10:8080"]);
+  });
+});

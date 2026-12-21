@@ -17,7 +17,7 @@ export default function Connect() {
   const { relogin } = useLocalSearchParams<{ relogin?: string }>();
   const again = relogin && session?.mode === "server" ? session : null;
   const [url, setUrl] = useState("https://");
-  const [server, setServer] = useState<{ url: string; host: string; provider: Provider; insecure: boolean } | null>(
+  const [server, setServer] = useState<{ url: string; host: string; provider: Provider; authUrl?: string; insecure: boolean } | null>(
     again ? { url: again.url, host: again.host, provider: again.provider, insecure: again.url.startsWith("http:") } : null,
   );
   const [email, setEmail] = useState(again ? (me?.email ?? "") : "");
@@ -31,8 +31,8 @@ export default function Connect() {
     if (!n.ok) return setErr(t(n.reason === "https_only" ? "server_https_only" : "server_unreachable"));
     setBusy(true);
     try {
-      const provider = await probeServer(n.url);
-      setServer({ url: n.url, host: n.host, provider, insecure: n.insecure });
+      const found = await probeServer(n.url);
+      setServer({ url: n.url, host: n.host, provider: found.provider, authUrl: found.authUrl, insecure: n.insecure });
     } catch {
       setErr(t("server_unreachable"));
     } finally {
@@ -45,8 +45,8 @@ export default function Connect() {
     setErr(null);
     setBusy(true);
     try {
-      const token = server.provider === "dev" ? await devSignIn(server.url, email) : await betterAuthSignIn(server.url, email, password);
-      const me = await signedIn({ mode: "server", url: server.url, host: server.host, provider: server.provider }, token);
+      const token = server.provider === "dev" ? await devSignIn(server.url, email) : await betterAuthSignIn(server.authUrl ?? server.url, email, password);
+      const me = await signedIn({ mode: "server", url: server.url, host: server.host, provider: server.provider, authUrl: server.authUrl }, token);
       if (!me.employee_id) {
         await signOut();
         setErr(t("no_employee"));

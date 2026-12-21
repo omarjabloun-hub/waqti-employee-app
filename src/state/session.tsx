@@ -117,7 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     deactivate();
     if (session?.mode === "server" && session.provider === "better-auth" && scope) {
       const tok = await tokenOf(scope);
-      if (tok) await betterAuthSignOut(session.url, tok);
+      if (tok) await betterAuthSignOut(session.authUrl ?? session.url, tok);
     }
     if (session?.mode === "demo") {
       // The demo's data is thrown away, and its punches with it. A real account's unsent

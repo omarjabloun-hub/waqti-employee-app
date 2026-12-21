@@ -4,7 +4,7 @@
      (a test server on the office Wi-Fi), and only in builds that allow it.
    - Sign-in: the server tells us which provider it runs. A dev server
      (AUTH_PROVIDER=dev) mints a token from an email; a production server runs
-     Better Auth on the same origin under /api/auth (email + password), and the
+     Better Auth under /api/auth, on the same origin or a sibling host (auth.<domain> for api.<domain>) (email + password), and the
      app exchanges the Better Auth session for the short-lived JWT core-api
      verifies (GET /api/auth/token). */
 import Constants from "expo-constants";
@@ -48,8 +48,33 @@ async function withTimeout(input: string, init: RequestInit = {}, ms = 8000): Pr
   }
 }
 
-/** Checks the server is a Waqti core API and finds its sign-in provider. */
-export async function probeServer(url: string): Promise<Provider> {
+/** Where Better Auth may live for an API at `url`: the same origin first, then
+    the usual sibling hosts of an `api.` host (auth.example.tn, app.example.tn). */
+export function authCandidates(url: string): string[] {
+  const u = new URL(url);
+  const out = [u.origin];
+  const m = /^api\.(.+)$/i.exec(u.hostname);
+  if (m) for (const sub of ["auth", "app"]) out.push(`${u.protocol}//${sub}.${m[1]}${u.port ? `:${u.port}` : ""}`);
+  return out;
+}
+
+/** Finds the Better Auth origin for an API: the first candidate whose /api/auth/ok answers {ok:true}. */
+export async function findAuthOrigin(url: string): Promise<string | null> {
+  for (const c of authCandidates(url)) {
+    try {
+      const r = await withTimeout(`${c}/api/auth/ok`);
+      if (!r.ok) continue;
+      const body = (await r.json().catch(() => null)) as { ok?: boolean } | null;
+      if (body?.ok) return c;
+    } catch {
+      // not there: try the next one
+    }
+  }
+  return null;
+}
+
+/** Checks the server is a Waqti core API and finds its sign-in provider and, for Better Auth, where it runs. */
+export async function probeServer(url: string): Promise<{ provider: Provider; authUrl?: string }> {
   const h = await withTimeout(`${url}/healthz`);
   if (!h.ok) throw new Error("not_waqti");
   const body = (await h.json().catch(() => null)) as { ok?: boolean } | null;
@@ -60,7 +85,10 @@ export async function probeServer(url: string): Promise<Provider> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email: "" }),
   });
-  return d.status === 400 ? "dev" : "better-auth";
+  if (d.status === 400) return { provider: "dev" };
+  const authUrl = await findAuthOrigin(url);
+  if (!authUrl) throw new Error("no_auth");
+  return { provider: "better-auth", authUrl };
 }
 
 export async function devSignIn(url: string, email: string): Promise<string> {
@@ -74,11 +102,12 @@ export async function devSignIn(url: string, email: string): Promise<string> {
 }
 
 /** Better Auth email + password. Returns the session token (kept in secure storage). */
-export async function betterAuthSignIn(url: string, email: string, password: string): Promise<string> {
-  const origin = new URL(url).origin;
+export async function betterAuthSignIn(authUrl: string, email: string, password: string): Promise<string> {
+  const origin = new URL(authUrl).origin;
   const r = await withTimeout(`${origin}/api/auth/sign-in/email`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    // A phone sends no Origin; Better Auth's origin check trusts its own.
+    headers: { "content-type": "application/json", origin },
     body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
   });
   if (!r.ok) throw new Error("signin_failed");
@@ -90,8 +119,8 @@ export async function betterAuthSignIn(url: string, email: string, password: str
 }
 
 /** Exchanges a Better Auth session for a short-lived API JWT (kept in memory only). */
-export async function betterAuthJwt(url: string, session: string): Promise<{ jwt: string; exp: number } | null> {
-  const origin = new URL(url).origin;
+export async function betterAuthJwt(authUrl: string, session: string): Promise<{ jwt: string; exp: number } | null> {
+  const origin = new URL(authUrl).origin;
   const r = await withTimeout(`${origin}/api/auth/token`, { headers: { authorization: `Bearer ${session}` } });
   if (r.status === 401) return null;
   if (!r.ok) throw new Error("token_failed");
@@ -109,7 +138,7 @@ export function jwtExp(jwt: string): number {
   }
 }
 
-export async function betterAuthSignOut(url: string, session: string) {
-  const origin = new URL(url).origin;
-  await withTimeout(`${origin}/api/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session}` } }).catch(() => undefined);
+export async function betterAuthSignOut(authUrl: string, session: string) {
+  const origin = new URL(authUrl).origin;
+  await withTimeout(`${origin}/api/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session}`, origin } }).catch(() => undefined);
 }

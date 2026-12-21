@@ -26,7 +26,7 @@ import type { Item, Sender } from "../offline/outbox";
 import { noteServerTime } from "../offline/serverClock";
 import { elapsedMs } from "../offline/uptime";
 
-export type Session = { mode: "demo" } | { mode: "server"; url: string; host: string; provider: Provider };
+export type Session = { mode: "demo" } | { mode: "server"; url: string; host: string; provider: Provider; /** Better Auth origin, when not the API's own. */ authUrl?: string };
 
 /** Secure storage: the token and the scope of the account it belongs to, as one record. */
 export const AUTH_KEY = "waqti.auth.v2";
@@ -157,7 +157,7 @@ export function makeClient(s: Session, opts: ClientOptions = {}): WaqtiClient {
     if (!stored) return null; // the request goes without a token and comes back 401
     if (s.provider === "dev") return stored;
     if (!jwt || jwt.exp - Date.now() < 60_000) {
-      const fresh = await betterAuthJwt(s.url, stored);
+      const fresh = await betterAuthJwt(s.authUrl ?? s.url, stored);
       if (mine !== epoch) throw new SessionChanged("the session changed");
       jwt = fresh;
     }
@@ -170,7 +170,7 @@ export function makeClient(s: Session, opts: ClientOptions = {}): WaqtiClient {
       // (A 401 means the request was not processed, so asking again is safe.)
       jwt = null;
       const stored = await storedToken();
-      const fresh = stored ? await betterAuthJwt(s.url, stored) : null;
+      const fresh = stored ? await betterAuthJwt(s.authUrl ?? s.url, stored) : null;
       if (mine !== epoch) throw new SessionChanged("the session changed");
       if (fresh) {
         jwt = fresh;
