@@ -9,7 +9,10 @@ import { net } from "../offline/net";
 
 const KEY = "waqti.demo.v3";
 
-type DPunch = { id: string; date: string; minute: number; direction: T.Direction; source: T.Punch["source"]; at: string };
+type DPunch = {
+  id: string; date: string; minute: number; direction: T.Direction; source: T.Punch["source"]; at: string;
+  client_id?: string; received_at?: string; flags?: T.PunchFlag[];
+};
 type DShift = { id: string; day: string; start_min: number; end_min: number; break_min: number; role: string | null };
 type State = {
   created: string;
@@ -146,7 +149,7 @@ function dayView(s: State, date: string, today: string): T.DayView {
   return {
     date,
     shift: shift ? { employee_id: EMP, day: date, start_min: shift.start_min, end_min: shift.end_min, break_min: shift.break_min } : null,
-    punches: ps.map((p) => ({ id: p.id, minute: p.minute, time: hhmm(p.minute), direction: p.direction, source: p.source, verify_mode: null, note: null })),
+    punches: ps.map((p) => ({ id: p.id, minute: p.minute, time: hhmm(p.minute), direction: p.direction, source: p.source, verify_mode: null, note: null, client_id: p.client_id ?? null, flags: p.flags ?? [] })),
     pairs,
     worked: Math.max(0, worked),
     late,
@@ -210,22 +213,43 @@ function balances(s: State): T.Balance[] {
   });
 }
 
-function lastDirection(s: State): T.Direction | null {
-  const now = tunisNow();
-  const nowAbs = Date.parse(`${now.date}T00:00:00Z`) / 60000 + now.minute;
+/** The last punch at or before an instant (within the last 20 h): what the state machine starts from. */
+function lastDirection(s: State, atMs = Date.now()): T.Direction | null {
+  const at = tunisNow(atMs);
+  const atAbs = Date.parse(`${at.date}T00:00:00Z`) / 60000 + at.minute;
   const recent = s.punches
     .map((p) => ({ p, abs: Date.parse(`${p.date}T00:00:00Z`) / 60000 + p.minute }))
-    .filter((x) => x.abs > nowAbs - 20 * 60 && x.abs <= nowAbs + 1)
+    .filter((x) => x.abs > atAbs - 20 * 60 && x.abs <= atAbs)
     .sort((a, b) => a.abs - b.abs);
   return recent.length ? recent[recent.length - 1].p.direction : null;
 }
+
+// Offline-sync contract (same rules as the real API, see docs/OFFLINE-SYNC.md).
+const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const DIRECTIONS: T.Direction[] = ["in", "out", "break_start", "break_end"];
+/** A phone time this far in the future is a wrong clock: the receive time is recorded instead. */
+const MAX_FUTURE_MS = 2 * 60_000;
+/** A phone time older than this is not trusted either. */
+const MAX_AGE_MS = 48 * 3600_000;
+/** Older than this on arrival: the punch was made offline (flagged, and never refused for its place in the sequence). */
+const OFFLINE_AFTER_MS = 2 * 60_000;
+/** The same action twice (double tap, or a phone "in" right after the time clock's) is one punch. */
+const MERGE_MS = 60_000;
+const MERGE_DEVICE_IN_MS = 10 * 60_000;
+
+const punchOut = (p: DPunch): T.Punch => ({
+  id: p.id, employee_id: EMP, badge_pin: null, device_id: null, occurred_at: p.at, local_date: p.date, local_min: p.minute,
+  direction: p.direction, source: p.source, verify_mode: null, voided_at: null, void_reason: null, note: null,
+  client_id: p.client_id ?? null, received_at: p.received_at ?? p.at, flags: p.flags ?? [],
+});
 
 // ---- HTTP surface ----
 
 class HttpError {
   constructor(readonly status: number, readonly code: string, readonly message: string) {}
 }
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", date: new Date().toUTCString() } });
 
 async function route(method: string, path: string, q: URLSearchParams, body: Record<string, unknown>): Promise<unknown> {
   const s = await load();
@@ -246,13 +270,57 @@ async function route(method: string, path: string, q: URLSearchParams, body: Rec
   }
   if (M("POST", /^\/v1\/me\/punches$/)) {
     const dir = body.direction as T.Direction;
-    const st = lastDirection(s);
+    if (!DIRECTIONS.includes(dir)) throw new HttpError(422, "invalid_direction", "unknown direction");
+    const cid = body.client_id;
+    if (cid !== undefined && cid !== null && (typeof cid !== "string" || !CLIENT_ID.test(cid))) throw new HttpError(422, "invalid_client_id", "client_id must be 8-64 chars of [A-Za-z0-9_-]");
+    if (typeof cid === "string") {
+      // Idempotency: a client_id is recorded once. A retry gets the stored punch back, nothing new is created.
+      const dup = s.punches.find((x) => x.client_id === cid);
+      if (dup) {
+        // (The real server also answers a conflict when occurred_at differs: a retry must repeat it exactly.)
+        if (dup.direction !== dir) throw new HttpError(409, "client_id_conflict", "this client_id was used for another punch");
+        return { ...punchOut(dup), replayed: true };
+      }
+    }
+    const received = Date.now();
+    const flags: T.PunchFlag[] = [];
+    // The phone's time is kept when it is plausible; otherwise the receive time is recorded and the punch flagged.
+    let atMs = received;
+    if (body.occurred_at !== undefined && body.occurred_at !== null) {
+      const t = typeof body.occurred_at === "string" ? Date.parse(body.occurred_at) : NaN;
+      if (Number.isNaN(t)) throw new HttpError(422, "invalid_occurred_at", "occurred_at must be an RFC 3339 time");
+      const age = received - t;
+      if (age < -MAX_FUTURE_MS) flags.push("clock_skew");
+      else if (age > MAX_AGE_MS) flags.push("time_adjusted");
+      else if (age > 0) {
+        atMs = t;
+        if (age > OFFLINE_AFTER_MS) flags.push("offline");
+      }
+    }
+    // The same action as an existing punch: nothing new is recorded, the existing punch is returned.
+    const same = s.punches.find((x) => {
+      if (x.direction !== dir || !x.at) return false;
+      const gap = Math.abs(Date.parse(x.at) - atMs);
+      return gap <= MERGE_MS || (x.source === "device" && dir === "in" && gap <= MERGE_DEVICE_IN_MS);
+    });
+    if (same) return { ...punchOut(same), merged_into: same.id };
+    const st = lastDirection(s, atMs);
     const state = st === "in" || st === "break_end" ? "in" : st === "break_start" ? "on_break" : "out";
-    if (dir === "break_start" && state !== "in") throw new HttpError(409, "not_clocked_in", "clock in before starting a break");
-    if (dir === "break_end" && state !== "on_break") throw new HttpError(409, "not_on_break", "no break in progress");
-    // The demo keeps the phone's time of an offline punch (proposed API change, see docs/DECISIONS.md).
-    const at = typeof body.occurred_at === "string" ? body.occurred_at : new Date().toISOString();
-    const local = tunisNow(Date.parse(at));
+    const wrong =
+      dir === "in" ? (state !== "out" ? "already_clocked_in" : null)
+      : dir === "out" ? (state === "out" ? "not_clocked_in" : null)
+      : dir === "break_start" ? (state === "on_break" ? "already_on_break" : state === "out" ? "not_clocked_in" : null)
+      : state !== "on_break" ? "not_on_break" : null;
+    if (wrong) {
+      // Only the live tap (queued: false, the employee is looking at the screen) is refused for its place in the
+      // sequence. A punch sent later from the queue is a fact of the past: recorded, and flagged for the manager.
+      if (body.queued !== true) throw new HttpError(409, wrong, wrong.replace(/_/g, " "));
+      flags.push("out_of_order");
+    }
+    if (typeof body.accuracy_m === "number" && body.accuracy_m > 100) flags.push("position_imprecise");
+    if (body.mocked === true) flags.push("position_mocked");
+    const at = new Date(atMs).toISOString();
+    const local = tunisNow(atMs);
     let date = local.date;
     let minute = local.minute;
     // After midnight during a night shift, attach the punch to the shift's day.
@@ -261,13 +329,12 @@ async function route(method: string, path: string, q: URLSearchParams, body: Rec
       date = prev.day;
       minute += 1440;
     }
-    const p: DPunch = { id: id("p"), date, minute, direction: dir, source: "mobile", at };
+    const abs = (d: string, m: number) => Date.parse(`${d}T00:00:00Z`) / 60000 + m;
+    if (!flags.includes("out_of_order") && s.punches.some((x) => abs(x.date, x.minute) > abs(date, minute))) flags.push("out_of_order");
+    const p: DPunch = { id: id("p"), date, minute, direction: dir, source: "mobile", at, client_id: typeof cid === "string" ? cid : undefined, received_at: new Date(received).toISOString(), flags };
     s.punches.push(p);
     await save();
-    return {
-      id: p.id, employee_id: EMP, badge_pin: null, device_id: null, occurred_at: at, local_date: date, local_min: minute,
-      direction: dir, source: "mobile", verify_mode: null, voided_at: null, void_reason: null, note: null,
-    } satisfies T.Punch;
+    return punchOut(p);
   }
   if (M("GET", /^\/v1\/leave-types$/)) return LEAVE_TYPES;
   if (M("GET", /^\/v1\/leave-balances$/)) return balances(s);
