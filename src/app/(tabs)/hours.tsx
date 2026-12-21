@@ -2,15 +2,17 @@
    fix, and the "I forgot to clock" request. */
 import { useState } from "react";
 import { View } from "react-native";
-import type { DayView, Direction } from "../../../vendor/api-client/index.ts";
+import { ApiError, type DayView, type Direction } from "../../../vendor/api-client/index.ts";
 import { errorText } from "../../api/errors";
 import { useLang } from "../../i18n/lang";
 import { fmt, type Key } from "../../i18n/strings";
 import { addDays, hhmm, mondayOf, parseHHMM, tunisNow } from "../../lib/time";
+import { useOnline } from "../../offline/net";
 import { invalidate, useResource } from "../../state/resource";
 import { useApi } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Button, Card, Chip, Divider, Field, Notice, Row, Screen, Segmented, Sheet, Skeleton, Txt, ltr, useToast, type Tone } from "../../ui/kit";
+import { DataAge } from "../../ui/sync";
 import { space } from "../../ui/theme";
 
 export default function HoursScreen() {
@@ -30,6 +32,7 @@ export default function HoursScreen() {
   return (
     <Screen title={t("hours_title")} right={<HeaderActions />} onRefresh={() => void week.reload()} refreshing={week.loading && !!week.data}>
       <Segmented value={offset} onChange={setOffset} options={[{ value: "0", label: t("this_week") }, { value: "-1", label: t("prev_week") }]} />
+      <DataAge at={week.updatedAt} error={week.error} />
       {week.error && !week.data ? <Notice tone="danger">{errorText(week.error, t)}</Notice> : null}
       {!tot ? (
         <Skeleton h={120} />
@@ -118,6 +121,7 @@ function FixSheet({ day, onClose, onSent }: { day: DayView | null; onClose: () =
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState<string | null>(null);
+  const online = useOnline();
   if (day && key !== day.date) {
     setKey(day.date);
     setDir(missingOut ? "out" : "in");
@@ -136,7 +140,9 @@ function FixSheet({ day, onClose, onSent }: { day: DayView | null; onClose: () =
       toast(t("fix_sent"));
       onSent();
     } catch (e) {
-      setErr(errorText(e, t));
+      // The form keeps what was typed. Without an answer the request may have arrived: check the list first.
+      setErr(e instanceof ApiError ? errorText(e, t) : t("maybe_sent"));
+      if (!(e instanceof ApiError)) invalidate("fixes");
     } finally {
       setBusy(false);
     }
@@ -148,7 +154,8 @@ function FixSheet({ day, onClose, onSent }: { day: DayView | null; onClose: () =
       <Field label={t("fix_time")} value={time} onChangeText={setTime} keyboardType="numbers-and-punctuation" placeholder="17:00" maxLength={5} />
       <Field label={t("fix_reason")} value={reason} onChangeText={setReason} placeholder={t("fix_reason_ph")} multiline maxLength={300} />
       {err && <Notice tone="danger">{err}</Notice>}
-      <Button size="l" label={t("send")} busy={busy} onPress={() => void send()} />
+      {!online && <Notice tone="warning">{t("offline_needed")}</Notice>}
+      <Button size="l" label={t("send")} busy={busy} disabled={!online} onPress={() => void send()} />
     </Sheet>
   );
 }

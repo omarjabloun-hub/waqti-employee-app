@@ -1,16 +1,14 @@
-import { Redirect, Tabs } from "expo-router";
-import { useEffect } from "react";
+import { Redirect, Tabs, useRouter } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Punch } from "../../../vendor/api-client/index.ts";
 import { useLang } from "../../i18n/lang";
 import type { Key } from "../../i18n/strings";
 import { useOnline } from "../../offline/net";
-import { onSent, startOutbox, useOutbox, type Queued } from "../../offline/outbox";
-import { invalidate } from "../../state/resource";
+import { useOutbox } from "../../offline/outbox";
 import { useSession } from "../../state/session";
 import { Icon, type IconName } from "../../ui/icons";
 import { BannerProvider, Strip, Txt } from "../../ui/kit";
+import { useNeedsLogin } from "../../ui/sync";
 import { usePalette } from "../../ui/theme";
 
 const TABS: { name: string; label: Key; icon: IconName }[] = [
@@ -21,41 +19,24 @@ const TABS: { name: string; label: Key; icon: IconName }[] = [
 ];
 
 export default function TabsLayout() {
-  const { session, api } = useSession();
+  const { session } = useSession();
+  const router = useRouter();
+  const needsLogin = useNeedsLogin();
   const { t } = useLang();
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const online = useOnline();
-  const queue = useOutbox();
-
-  useEffect(() => {
-    if (!api) return;
-    startOutbox((q: Queued) =>
-      (api.clock as (b: Record<string, unknown>) => Promise<Punch>)({
-        direction: q.direction,
-        latitude: q.latitude,
-        longitude: q.longitude,
-        // Proposed API fields: the phone's time of an offline punch, an id against duplicates, fraud hints.
-        occurred_at: q.occurred_at,
-        client_id: q.client_id,
-        accuracy_m: q.accuracy_m,
-        mocked: q.mocked,
-      }),
-    );
-    const off = onSent(() => invalidate("week:", "clock:"));
-    return () => {
-      off();
-    };
-  }, [api]);
+  const box = useOutbox();
 
   if (!session) return <Redirect href="/welcome" />;
 
-  const pending = queue.filter((q) => q.status === "pending").length;
+  // The outbox itself is opened by the session (state/session.tsx): here we only say what it holds.
   const banners = (
     <>
       {session.mode === "demo" && <Strip tone="info" icon="info" text={t("demo_banner")} />}
+      {needsLogin && <Strip tone="warning" icon="alert" text={t("relogin_banner")} onPress={() => router.push("/connect?relogin=1")} />}
       {!online && <Strip tone="warning" icon="offline" text={t("offline_banner")} />}
-      {online && pending > 0 && <Strip tone="warning" icon="sync" text={`${pending} ${t("queued_n")}`} />}
+      {online && !needsLogin && box.unsent > 0 && <Strip tone="warning" icon="sync" text={`${box.unsent} ${t("queued_n")}`} />}
     </>
   );
 

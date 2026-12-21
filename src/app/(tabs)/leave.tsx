@@ -1,16 +1,18 @@
 /* Congés: balance, my requests (withdraw), new request, colleagues off. */
 import { useState } from "react";
 import { Pressable, Switch, View } from "react-native";
-import type { LeaveType } from "../../../vendor/api-client/index.ts";
+import { ApiError, type LeaveType } from "../../../vendor/api-client/index.ts";
 import { errorText } from "../../api/errors";
 import { useLang } from "../../i18n/lang";
 import { fmt, type Key } from "../../i18n/strings";
 import { addDays, tunisNow } from "../../lib/time";
+import { useOnline } from "../../offline/net";
 import { invalidate, useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Icon } from "../../ui/icons";
 import { Button, Card, Chip, Divider, Empty, Field, Notice, Row, Screen, Sheet, Skeleton, Txt, useToast } from "../../ui/kit";
+import { DataAge } from "../../ui/sync";
 import { radius, space, usePalette } from "../../ui/theme";
 
 export default function LeaveScreen() {
@@ -26,6 +28,7 @@ export default function LeaveScreen() {
   const team = useResource(`leave:team:${today}`, () => api.teamAbsences({ from: today, to: addDays(today, 30) }));
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const online = useOnline();
 
   const typeName = (code: string) => {
     const x = types.data?.find((y) => y.code === code);
@@ -40,7 +43,9 @@ export default function LeaveScreen() {
       toast(t("withdrawn"));
       invalidate("leave:", "plan:");
     } catch (e) {
-      toast(errorText(e, t), "danger");
+      // No answer: the withdrawal may or may not have reached the server. Reload the list so the employee sees which.
+      toast(e instanceof ApiError ? errorText(e, t) : t("maybe_sent"), "danger");
+      if (!(e instanceof ApiError)) invalidate("leave:");
     } finally {
       setBusyId(null);
     }
@@ -48,6 +53,8 @@ export default function LeaveScreen() {
 
   return (
     <Screen title={t("leave_title")} right={<HeaderActions />} onRefresh={() => invalidate("leave:")} refreshing={reqs.loading && !!reqs.data}>
+      <DataAge at={reqs.updatedAt} error={reqs.error} />
+      {!online && <Notice tone="warning">{t("offline_needed")}</Notice>}
       {!bal.data ? (
         <Skeleton h={110} />
       ) : main ? (
@@ -58,7 +65,7 @@ export default function LeaveScreen() {
           </Row>
         </Card>
       ) : null}
-      <Button size="l" icon="plus" label={t("request_leave")} onPress={() => setOpen(true)} />
+      <Button size="l" icon="plus" label={t("request_leave")} onPress={() => setOpen(true)} disabled={!online} />
 
       <Card title={t("my_requests")}>
         {!reqs.data ? (
@@ -79,7 +86,7 @@ export default function LeaveScreen() {
                   {` · ${r.half_day ? t("half_day") : fmt.days(r.days, lang)}`}
                 </Txt>
                 {(r.status === "pending" || (r.status === "approved" && r.start_date > today)) && (
-                  <Button kind="ghost" label={t("withdraw")} busy={busyId === r.id} onPress={() => void withdraw(r.id)} />
+                  <Button kind="ghost" label={t("withdraw")} busy={busyId === r.id} disabled={!online} onPress={() => void withdraw(r.id)} />
                 )}
               </Row>
               {r.decision_note ? <Txt v="small" tone="textMuted">{r.decision_note}</Txt> : null}
@@ -123,6 +130,7 @@ function RequestSheet({ open, types, onClose, onSent }: { open: boolean; types: 
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const online = useOnline();
 
   async function send() {
     if (end < start) return setErr(t("invalid_dates"));
@@ -134,7 +142,10 @@ function RequestSheet({ open, types, onClose, onSent }: { open: boolean; types: 
       setReason("");
       onSent();
     } catch (e) {
-      setErr(errorText(e, t));
+      // What was typed stays in the form. Without an answer we cannot know if the request arrived:
+      // the list is reloaded and the employee is told to check it before sending again.
+      setErr(e instanceof ApiError ? errorText(e, t) : t("maybe_sent"));
+      if (!(e instanceof ApiError)) invalidate("leave:");
     } finally {
       setBusy(false);
     }
@@ -172,7 +183,8 @@ function RequestSheet({ open, types, onClose, onSent }: { open: boolean; types: 
       </Row>
       <Field label={t("reason_opt")} value={reason} onChangeText={setReason} multiline maxLength={300} />
       {err && <Notice tone="danger">{err}</Notice>}
-      <Button size="l" label={t("send")} busy={busy} onPress={() => void send()} />
+      {!online && <Notice tone="warning">{t("offline_needed")}</Notice>}
+      <Button size="l" label={t("send")} busy={busy} disabled={!online} onPress={() => void send()} />
     </Sheet>
   );
 }

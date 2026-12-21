@@ -9,6 +9,7 @@ Chosen over Flutter (rewrite in Dart), Compose Multiplatform (young on iOS, no r
 - Navigation: expo-router (file routes in `src/app`), custom tab bar.
 - No Expo cloud (EAS): `expo prebuild` + Gradle on GitHub Actions for Android, Xcode on the Mac for iOS. `android/` and `ios/` are generated, never committed.
 - Data: a small cached resource hook (`src/state/resource.ts`) with the last copy kept on the phone so screens open offline. TanStack Query was proposed; we kept the dependency count down for v1 and can switch later without touching screens.
+- Offline: punches go through an outbox (saved first, sent once, with their own account, in order). See `docs/OFFLINE-SYNC.md`.
 - TypeScript stays on 6.x (what the Expo template pins), not 7.x.
 - Identifiers: `tn.waqti.employee` on both stores. Android targetSdk 36 (Play requirement since 31 Aug 2026), minSdk 24. iOS 16.4+.
 
@@ -46,7 +47,7 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 
 ## Disagreements and how they were settled
 - *Tabs:* UI/UX wanted a 5th "Plus" tab; PM wanted 4 tabs with profile in the header. Built with 4 tabs (fewer targets, bigger labels in Arabic).
-- *Offline punch time:* the Mobile Developer and the PM want an offline punch to keep the phone's time; Security wants server time to stay authoritative. Settled: the app sends `occurred_at` and `client_id`, and the server decides (accept within a skew limit, dedupe on `client_id`, flag the rest). Until the API supports it, the real server records the time it receives the punch. See `docs/BACKEND-CHANGES.md`.
+- *Offline punch time:* the Mobile Developer and the PM want an offline punch to keep the phone's time; Security wants server time to stay authoritative. Settled: the app sends `occurred_at` (phone time, never rewritten), `client_id`, `queued` and `sent_at`, and the server decides (dedupe on `client_id`, correct a wrong phone clock from `sent_at`, flag the rest). See `docs/OFFLINE-SYNC.md`.
 - *Confirm step:* UI/UX proposed an auto-confirm after 1.5 s with Annuler; built as an explicit Confirmer button to avoid accidental punches.
 
 ## Where the code is
@@ -54,7 +55,7 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 src/app/            screens (expo-router): welcome, connect, (tabs)/clock|planning|hours|leave, notifications, profile
 src/api/            demo API, error messages
 src/auth/           server URL rules, sign-in adapters, secure storage
-src/offline/        network status, punch outbox
+src/offline/        network status, punch outbox, clock-screen timeline, server clock
 src/state/          session + API client, cached resources
 src/i18n/           FR/AR strings, Tunisian dates
 src/ui/             tokens, components, icons, logo

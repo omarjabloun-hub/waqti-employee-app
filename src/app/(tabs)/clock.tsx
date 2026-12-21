@@ -4,25 +4,26 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { ApiError, type DayPunch, type Direction, type Punch } from "../../../vendor/api-client/index.ts";
-import { errorText } from "../../api/errors";
+import type { Direction } from "../../../vendor/api-client/index.ts";
 import { useLang } from "../../i18n/lang";
 import { fmt, type Key } from "../../i18n/strings";
 import { locateForPunch, type GeoResult } from "../../lib/location";
-import { absMin, addDays, hhmm, localOf, mondayOf, tunisNow } from "../../lib/time";
-import { enqueue, isNetworkError, newClientId, useOutbox } from "../../offline/outbox";
-import { invalidate, useResource } from "../../state/resource";
+import { absMin, addDays, hhmm, mondayOf, tunisNow } from "../../lib/time";
+import { net } from "../../offline/net";
+import { confirmSeen, enqueue, newClientId, release, useOutbox, waitSettled } from "../../offline/outbox";
+import { clockOffset } from "../../offline/serverClock";
+import { buildEvents, summarize } from "../../offline/timeline";
+import { useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Icon } from "../../ui/icons";
 import { SlideToConfirm } from "../../ui/SlideToConfirm";
 import { Button, Card, Chip, Notice, Row, Screen, Sheet, Skeleton, Txt, ltr, useToast } from "../../ui/kit";
+import { DataAge, SyncPanel } from "../../ui/sync";
 import { radius, space, usePalette } from "../../ui/theme";
 
-type Ev = { key: string; abs: number; date: string; minute: number; direction: Direction | null; source: DayPunch["source"]; sync: "sent" | "pending" | "failed"; error?: string };
-type ClockState = "out" | "in" | "break";
-
-const stateOf = (d: Direction | null | undefined): ClockState => (d === "in" || d === "break_end" ? "in" : d === "break_start" ? "break" : "out");
+/** How long the screen waits for the server's answer before saying "saved on the phone". */
+const ANSWER_WAIT_MS = 6_000;
 
 function useNowMinute() {
   const [now, setNow] = useState(() => tunisNow());
@@ -35,7 +36,7 @@ function useNowMinute() {
 
 export default function ClockScreen() {
   const api = useApi();
-  const { me } = useSession();
+  const { me, scope } = useSession();
   const { t, lang } = useLang();
   const c = usePalette();
   const toast = useToast();
@@ -48,92 +49,66 @@ export default function ClockScreen() {
   const week = useResource(`week:${mon}`, () => api.myWeek(mon));
   const prevWeek = useResource(`week:${prevMon}`, () => (prevMon === mon ? api.myWeek(mon) : api.myWeek(prevMon)));
   const shifts = useResource(`clock:shifts:${today}`, () => api.myShifts({ from: yesterday, to: today }));
-  const queue = useOutbox();
+  const box = useOutbox();
 
   const [confirm, setConfirm] = useState<Direction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [geo, setGeo] = useState<GeoResult | "locating" | null>(null);
 
   const nowAbs = absMin(now.date, now.minute);
 
-  const events: Ev[] = useMemo(() => {
+  // One list: the server's punches and the phone's queue, each punch once.
+  const { events, confirmed } = useMemo(() => {
     const days = [...(prevWeek.data?.days ?? []), ...(week.data?.days ?? [])].filter((d) => d.date === today || d.date === yesterday);
-    const seen = new Set<string>();
-    const out: Ev[] = [];
-    for (const d of days)
-      for (const p of d.punches) {
-        if (seen.has(p.id)) continue;
-        seen.add(p.id);
-        out.push({ key: p.id, abs: absMin(d.date, p.minute), date: d.date, minute: p.minute, direction: p.direction, source: p.source, sync: "sent" });
-      }
-    for (const q of queue) {
-      const l = localOf(q.occurred_at);
-      out.push({ key: q.client_id, abs: absMin(l.date, l.minute), date: l.date, minute: l.minute, direction: q.direction, source: "mobile", sync: q.status === "failed" ? "failed" : "pending", error: q.error });
-    }
-    return out.sort((a, b) => a.abs - b.abs);
-  }, [week.data, prevWeek.data, queue, today, yesterday]);
+    return buildEvents(days, box.items);
+  }, [week.data, prevWeek.data, box.items, today, yesterday]);
+  // Confirmed punches that the server's list now shows can leave the phone's queue.
+  useEffect(() => {
+    if (confirmed.length) confirmSeen(confirmed);
+  }, [confirmed]);
 
-  const recent = events.filter((e) => e.abs > nowAbs - 20 * 60 && e.sync !== "failed");
-  const last = recent[recent.length - 1];
-  const state = stateOf(last?.direction);
-  const periodStart = state === "out" ? null : [...recent].reverse().find((e) => e.direction === "in");
-  const shown = events.filter((e) => e.date === today || (periodStart && e.abs >= periodStart.abs) || e.sync === "failed");
-
-  // Worked time in the current list (closed pairs minus clocked breaks, plus the open period).
-  let worked = 0;
-  let openAt: number | null = null;
-  let breakAt: number | null = null;
-  for (const e of shown.filter((x) => x.sync !== "failed")) {
-    if (e.direction === "in") openAt = e.abs;
-    else if (e.direction === "out" && openAt !== null) {
-      worked += e.abs - openAt;
-      openAt = null;
-    } else if (e.direction === "break_start") breakAt = e.abs;
-    else if (e.direction === "break_end" && breakAt !== null) {
-      worked -= e.abs - breakAt;
-      breakAt = null;
-    }
-  }
-  if (openAt !== null) worked += nowAbs - openAt - (breakAt !== null ? nowAbs - breakAt : 0);
+  // The state follows pending punches too: offline, in → break → out works as usual.
+  const { state, periodStart, shown, worked, breakAt } = summarize(events, today, nowAbs);
 
   const shift = shifts.data?.find((s) => s.day === today) ?? shifts.data?.find((s) => s.day === yesterday && s.end_min > 1440 && now.minute + 1440 < s.end_min + 120);
   const devicesOnly = me?.tenant?.clock_mode === "devices";
 
   async function punch(direction: Direction) {
+    if (!scope || busy) return;
     setBusy(true);
-    setError(null);
+    const client_id = newClientId();
+    // The phone's time at the tap. It is sent as it is at every attempt; the server corrects a wrong phone clock.
+    const at = new Date().toISOString();
+    // 1. Saved on the phone before anything else (position, network).
+    let durable = true;
+    try {
+      ({ durable } = await enqueue(
+        { scope, direction, client_id, occurred_at: at, device_at: at, clock_offset_ms: clockOffset() },
+        { awaitingFix: true },
+      ));
+    } catch {
+      durable = false;
+    }
+    setConfirm(null);
+    if (!durable) toast(t("storage_write"), "danger");
+    // 2. The position, then the punch may leave.
     setGeo("locating");
     const g = await locateForPunch();
     setGeo(g);
-    const fix = g.status === "ok" ? g.fix : undefined;
-    const body = {
-      direction,
-      latitude: fix?.latitude,
-      longitude: fix?.longitude,
-      accuracy_m: fix?.accuracy_m,
-      mocked: fix?.mocked,
-      occurred_at: new Date().toISOString(),
-      client_id: newClientId(),
-    };
-    try {
-      await (api.clock as (b: Record<string, unknown>) => Promise<Punch>)(body);
+    await release(client_id, g.status === "ok" ? g.fix : undefined);
+    // 3. Tell the employee what happened. Offline we do not make them wait.
+    const q = net.online ? await waitSettled(client_id, ANSWER_WAIT_MS) : undefined;
+    if (q?.status === "sent") {
       if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast(t(`saved_${direction}` as Key));
-      invalidate("week:", "clock:");
-    } catch (e) {
-      if (isNetworkError(e)) {
-        await enqueue(body);
-        toast(t("saved_offline"), "warning");
-      } else {
-        if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        setError(errorText(e, t));
-        if (e instanceof ApiError && e.code === "self_service_disabled") invalidate("week:");
-      }
-    } finally {
-      setBusy(false);
-      setConfirm(null);
+    } else if (q?.status === "refused") {
+      // The reason is shown with the refused punch, below the buttons.
+      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } else if (durable) {
+      if (Platform.OS !== "web") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      toast(t("saved_offline"), "info");
     }
+    setBusy(false);
   }
 
   const loading = !week.data && week.loading;
@@ -170,7 +145,7 @@ export default function ClockScreen() {
           <Txt tone="textMuted" center>
             {state === "out"
               ? t("now_label")
-              : `${t("worked_today")} · ${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.abs ?? 0)) % 1440))}`}
+              : `${t("worked_today")} · ${t(state === "in" ? "state_in" : "state_break")} ${ltr(hhmm((state === "break" && breakAt !== null ? breakAt : (periodStart?.minute ?? 0)) % 1440))}`}
           </Txt>
         </View>
 
@@ -206,19 +181,12 @@ export default function ClockScreen() {
         {!devicesOnly && <View style={{ alignItems: "center" }}><GeoChip geo={geo} /></View>}
       </Card>
 
-      {error && (
-        <Notice
-          tone="danger"
-          action={
-            geo && geo !== "locating" && geo.status === "denied" && Platform.OS !== "web" ? (
-              <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="link">
-                <Txt v="small" w="semibold" tone="primary">{t("geo_settings")}</Txt>
-              </Pressable>
-            ) : undefined
-          }
-        >
-          {error}
-        </Notice>
+      <DataAge at={week.updatedAt} error={week.error} />
+      <SyncPanel />
+      {geo && geo !== "locating" && geo.status === "denied" && Platform.OS !== "web" && box.refused.some((q) => q.refusal?.code === "position_required") && (
+        <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
+          <Txt v="small" w="semibold" tone="primary">{t("geo_settings")}</Txt>
+        </Pressable>
       )}
 
       <Card title={t("today_punches")}>
@@ -232,13 +200,7 @@ export default function ClockScreen() {
               <Txt w="semibold" num style={{ width: 56 }}>{ltr(hhmm(e.minute % 1440))}</Txt>
               <Txt style={{ flex: 1 }}>{e.direction ? t(`dir_${e.direction}` as Key) : "—"}</Txt>
               <Txt v="caption" tone="textMuted">{t(`src_${e.source}` as Key)}</Txt>
-              {e.sync === "pending" ? (
-                <Chip tone="warning" icon="sync" label={t("pending")} />
-              ) : e.sync === "failed" ? (
-                <Chip tone="danger" icon="alert" label={t("failed")} />
-              ) : (
-                <Chip tone="success" icon="check" label={t("synced")} />
-              )}
+              {e.sync === "pending" ? <Chip tone="warning" icon="sync" label={t("pending")} /> : <Chip tone="success" icon="check" label={t("synced")} />}
             </Row>
           ))
         )}
