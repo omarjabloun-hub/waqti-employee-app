@@ -6,7 +6,8 @@ name: Android
 #    pre-release (download it from the Releases page on the phone) and, on a
 #    v* tag, to that version's release together with the AAB for Google Play.
 #  - emulator: installs an x86_64 build on an Android emulator and runs the
-#    Maestro smoke test, saving screenshots of the real app.
+#    Maestro smoke test, then the offline test (airplane mode, kill, restart,
+#    sync), saving screenshots of the real app.
 on:
   push:
     branches: [main, "claude/**"]
@@ -126,7 +127,7 @@ jobs:
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> $GITHUB_PATH
-      - name: Run the smoke test on an emulator
+      - name: Run the smoke and offline tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -144,6 +145,8 @@ jobs:
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | sed 's/></>\n</g' | grep -oE 'text="[^"]*"|content-desc="[^"]*"' | head -60
             adb exec-out screencap -p > shots/00-cold-start.png
             ok=0; maestro test maestro/smoke.yaml --test-output-dir=maestro-out || ok=1
+            maestro test maestro/offline.yaml --test-output-dir=maestro-out || ok=1
+            adb shell cmd connectivity airplane-mode disable || true
             adb logcat -d | grep -E "ReactNativeJS|AndroidRuntime" | tail -80
             bash scripts/print-shots.sh shots
             exit $ok

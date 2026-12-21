@@ -15,9 +15,12 @@ appId: tn.waqti.employee
 - takeScreenshot: shots/02-clock
 - tapOn: "Glisser pour pointer l'entrée"
 - tapOn: "Confirmer"
-- extendedWaitUntil:
-    visible: "Entrée enregistrée"
-    timeout: 20000
+# The punch is confirmed when its line in "Pointages du jour" says "Envoyé"
+# (a toast comes and goes; the line stays).
+- scrollUntilVisible:
+    element: "Envoyé"
+    direction: DOWN
+    timeout: 60000
 - takeScreenshot: shots/03-clocked-in
 - tapOn: "Planning"
 - takeScreenshot: shots/04-planning

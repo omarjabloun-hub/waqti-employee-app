@@ -1,0 +1,52 @@
+# Offline punch on the real Android build, in demo mode:
+# airplane mode on, clock in, the punch is kept on the phone, the app is killed
+# and started again, the punch is still there, airplane mode off, it is sent.
+# (In demo mode the "server" can be reached exactly when the phone has a network.)
+appId: tn.waqti.employee
+---
+- launchApp:
+    clearState: true
+    permissions: { all: allow }
+- extendedWaitUntil:
+    visible: "Essayer la démo"
+    timeout: 60000
+- tapOn: "Essayer la démo"
+- extendedWaitUntil:
+    visible: "Glisser pour pointer l'entrée"
+    timeout: 20000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: "Serveur injoignable.*"
+    timeout: 30000
+- takeScreenshot: shots/20-offline
+- tapOn: "Glisser pour pointer l'entrée"
+- tapOn: "Confirmer"
+# Saved on the phone: the day goes on (the next action is the exit) and the line says where the punch is.
+- extendedWaitUntil:
+    visible: "Glisser pour pointer la sortie"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Enregistré sur le téléphone"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: shots/21-offline-pending
+# The app is killed. Nothing was sent: the punch must come back from the phone's storage.
+- killApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Glisser pour pointer la sortie"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Enregistré sur le téléphone"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: shots/22-offline-after-restart
+# The network is back: the punch goes by itself, once.
+- setAirplaneMode: disabled
+- scrollUntilVisible:
+    element: "Envoyé"
+    direction: DOWN
+    timeout: 120000
+- assertNotVisible: "Enregistré sur le téléphone"
+- takeScreenshot: shots/23-offline-sent
