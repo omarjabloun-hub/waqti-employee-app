@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'tn.waqti.clock'
+version = '1.0.0'
+
+android {
+  namespace "tn.waqti.clock"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
