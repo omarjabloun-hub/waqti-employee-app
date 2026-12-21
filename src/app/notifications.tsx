@@ -7,6 +7,7 @@ import { invalidate, useResource } from "../state/resource";
 import { useApi } from "../state/session";
 import { Card, Divider, Empty, ListItem, Screen, Skeleton } from "../ui/kit";
 import { View } from "react-native";
+import { DataAge } from "../ui/sync";
 
 function text(n: Notification, t: (k: Key) => string, lang: "fr" | "ar") {
   const p = n.payload as Record<string, string | undefined>;
@@ -41,6 +42,7 @@ export default function Notifications() {
   }, [unread, api]);
   return (
     <Screen title={t("notifications")} back onRefresh={() => void list.reload()} refreshing={list.loading && !!list.data}>
+      <DataAge at={list.updatedAt} error={list.error} />
       {!list.data ? (
         <Skeleton h={160} />
       ) : list.data.length === 0 ? (

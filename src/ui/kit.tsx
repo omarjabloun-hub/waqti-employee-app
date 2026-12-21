@@ -166,15 +166,22 @@ export function Notice({ tone = "info", title, children, action }: { tone?: Tone
   );
 }
 
-export function Strip({ tone, icon, text }: { tone: Tone; icon: IconName; text: string }) {
+export function Strip({ tone, icon, text, onPress }: { tone: Tone; icon: IconName; text: string; onPress?: () => void }) {
   const c = usePalette();
+  const { rtl } = useLang();
   const { bg, fg } = toneColors(c, tone);
-  return (
-    <View accessibilityLiveRegion="polite" style={[s.strip, { backgroundColor: bg }]}>
+  const body = (
+    <View accessibilityLiveRegion="polite" style={[s.strip, { backgroundColor: bg }, onPress && { minHeight: 44 }]}>
       <Icon name={icon} size={16} color={fg} />
       <Txt v="caption" w="semibold" style={{ color: fg, flex: 1 }}>{text}</Txt>
+      {onPress && (
+        <View style={rtl ? { transform: [{ scaleX: -1 }] } : undefined}>
+          <Icon name="chevron" size={16} color={fg} />
+        </View>
+      )}
     </View>
   );
+  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={text} onPress={onPress}>{body}</Pressable> : body;
 }
 
 // ---------- Controls ----------

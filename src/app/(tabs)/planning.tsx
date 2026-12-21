@@ -8,6 +8,7 @@ import { useResource } from "../../state/resource";
 import { useApi, useSession } from "../../state/session";
 import { HeaderActions } from "../../ui/HeaderActions";
 import { Card, Chip, Notice, Row, Screen, Segmented, Skeleton, Txt, ltr } from "../../ui/kit";
+import { DataAge } from "../../ui/sync";
 import { radius, space } from "../../ui/theme";
 import { errorText } from "../../api/errors";
 
@@ -30,6 +31,7 @@ export default function PlanningScreen() {
         <Txt tone="textMuted" style={{ flex: 1 }}>{`${t("week_of")} ${fmt.longDate(from, lang, false)}`}</Txt>
         {!!shifts.data?.length && <Txt v="small" w="semibold" num>{`${t("total_planned")} ${ltr(fmt.duration(total, lang))}`}</Txt>}
       </Row>
+      <DataAge at={shifts.updatedAt} error={shifts.error} />
       {shifts.error && !shifts.data ? <Notice tone="danger">{errorText(shifts.error, t)}</Notice> : null}
       {!shifts.data ? (
         Array.from({ length: 5 }, (_, i) => <Skeleton key={i} h={64} />)

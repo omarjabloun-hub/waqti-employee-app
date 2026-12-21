@@ -1,8 +1,9 @@
 /* Connect to the company's Waqti server, then sign in. */
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { normalizeServerUrl, probeServer, devSignIn, betterAuthSignIn, type Provider } from "../auth/server";
 import { useLang } from "../i18n/lang";
+import { useOutbox } from "../offline/outbox";
 import { useSession } from "../state/session";
 import { Button, Card, Chip, Field, Notice, Row, Screen, Txt } from "../ui/kit";
 import { space } from "../ui/theme";
@@ -10,10 +11,16 @@ import { space } from "../ui/theme";
 export default function Connect() {
   const { t } = useLang();
   const router = useRouter();
-  const { signedIn, signOut } = useSession();
+  const { signedIn, signOut, session, me } = useSession();
+  const box = useOutbox();
+  // Signing in again after the session expired: same server, straight to the sign-in form.
+  const { relogin } = useLocalSearchParams<{ relogin?: string }>();
+  const again = relogin && session?.mode === "server" ? session : null;
   const [url, setUrl] = useState("https://");
-  const [server, setServer] = useState<{ url: string; host: string; provider: Provider; insecure: boolean } | null>(null);
-  const [email, setEmail] = useState("");
+  const [server, setServer] = useState<{ url: string; host: string; provider: Provider; insecure: boolean } | null>(
+    again ? { url: again.url, host: again.host, provider: again.provider, insecure: again.url.startsWith("http:") } : null,
+  );
+  const [email, setEmail] = useState(again ? (me?.email ?? "") : "");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,6 +87,7 @@ export default function Connect() {
             <Txt v="title" w="semibold">{server.host}</Txt>
             {server.provider === "dev" && <Txt v="small" tone="textMuted">{t("dev_signin_note")}</Txt>}
           </Card>
+          {again && box.unsent > 0 && <Notice tone="info">{`${t("relogin_same")} (${box.unsent})`}</Notice>}
           <Field label={t("email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
           {server.provider !== "dev" && (
             <Field label={t("password")} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" autoComplete="password" onSubmitEditing={() => void signIn()} />
