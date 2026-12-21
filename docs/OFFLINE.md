@@ -1,6 +1,19 @@
 # Offline mode — design (Waqti employee app)
 
-Status: **design, not implemented**. 2026-12-20. Implementers: one backend engineer (`workforce-management`), one app engineer (`waqti-employee-app`). The shared contract is §5; everything else in each workstream is free to change as long as §5 and the invariants hold.
+> **Superseded where it differs from the shipped contract.** This was the design written before the implementation. What the app does is in `docs/OFFLINE-SYNC.md`, and the server's rules are in `workforce-management/services/core-api/src/modules/clocking.rs` (PR 24 + PR 26); those two win. The main differences:
+>
+> | This document | As shipped |
+> |---|---|
+> | SQLite + SQLCipher store (`openStore`, tables, `seq`) | AsyncStorage, one JSON key `waqti.outbox.v2`, rewritten whole; encryption is the next step |
+> | Outbox states `pending / sent / rejected`, "Réessayer", "Ignorer" | `pending / needs_login / blocked / sent / held / refused` (see OFFLINE-SYNC.md) |
+> | A late or wrongly-timed punch is stored with the receive time and flagged | It is stored **voided** with a correction request for the manager (`voided_at` + `fix_request_id`): the app shows "À valider par votre responsable" and does not count it |
+> | `time.punch_rejections` on the server | Not built; a refusal is a 4xx with the error envelope, kept on the phone until dismissed |
+> | Leave and correction requests queued offline | Online only: the server has no idempotency key for them |
+> | A pending row is retried for ever, strict FIFO | Still true for network failures. A punch answered again and again with something that is not Waqti's, or with 5xx, is set aside as `blocked` (visible, retried by itself) so the others can go |
+> | How the stored token is tied to its account: not specified | The server is asked first (token in memory); token and owner scope are then stored as one record, and only that scope can use it |
+> | "Online" from NetInfo | "Online" = the configured server answers; NetInfo is a hint |
+
+Status: **earlier design, superseded in part (see above)**. 2026-12-20. Implementers: one backend engineer (`workforce-management`), one app engineer (`waqti-employee-app`). The shared contract is §5; everything else in each workstream is free to change as long as §5 and the invariants hold.
 
 ## 0. Invariants and what the code does today
 

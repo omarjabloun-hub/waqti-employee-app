@@ -9,7 +9,15 @@ Chosen over Flutter (rewrite in Dart), Compose Multiplatform (young on iOS, no r
 - Navigation: expo-router (file routes in `src/app`), custom tab bar.
 - No Expo cloud (EAS): `expo prebuild` + Gradle on GitHub Actions for Android, Xcode on the Mac for iOS. `android/` and `ios/` are generated, never committed.
 - Data: a small cached resource hook (`src/state/resource.ts`) with the last copy kept on the phone so screens open offline. TanStack Query was proposed; we kept the dependency count down for v1 and can switch later without touching screens.
-- Offline: punches go through an outbox (saved first, sent once, with their own account, in order). See `docs/OFFLINE-SYNC.md`.
+- Offline (details in `docs/OFFLINE-SYNC.md`, which describes the code as shipped; `docs/OFFLINE.md` is the earlier design):
+  - **What is queued:** punches only. Each is written to the phone before anything else, sent with a `client_id` the server records once, oldest first, by the account that made it. Leave and correction requests are online only (the server has no idempotency key for them).
+  - **States the employee sees:** "Enregistré sur le téléphone" (pending), "Session expirée" (needs a sign-in), "Bloqué, contactez le support" (set aside, retried by itself, never removable), "Envoyé", "À valider par votre responsable" (the server keeps it without counting it until the manager validates: time over 72 h old or in the future), "refusé par le serveur" with the reason. Only punches that count or are on their way drive the clock state and the worked time.
+  - **FIFO against a punch that never gets through:** network failures are retried for ever and block the queue (order matters). Answers that are not Waqti's (404/405 from a proxy, a 2xx that is not the punch) 5 times, or 5xx 12 times, set the punch aside as "blocked" so the others can go; it is retried at start, on "Synchroniser maintenant", when the server is reachable again, after any punch gets through and every 15 min. Later punches then go as `queued: true`, which the server never refuses for the order.
+  - **Live or queued:** `queued: false` only for the first attempt within 60 s of the tap, with nothing older unsent, and before the screen has said "Enregistré sur le téléphone".
+  - **Account scope:** server origin + company id + user id. The token is stored in one record with its owner's scope and is only used by that scope, so a crash in the middle of a change of account cannot send A's punches with B's token. Upgrading from a build with a bare token asks for one sign-in.
+  - **Uptime clock:** `modules/waqti-clock` (Android `SystemClock.elapsedRealtime()`, iOS `mach_continuous_time()`, plus a boot id). Each punch keeps the reading; each send attempt adds `elapsed_ms`, left out after a reboot or where the module is missing. The server's time minus `elapsed_ms` is the punch's time, whatever the phone's clock says.
+  - **Online** means the configured server answers (a LAN server without internet counts); the phone's network status is only a hint.
+  - **Storage:** AsyncStorage, one key rewritten whole, checked on read, damaged content copied aside. A failed write frees the read cache and tries again. Not encrypted yet: next.
 - TypeScript stays on 6.x (what the Expo template pins), not 7.x.
 - Identifiers: `tn.waqti.employee` on both stores. Android targetSdk 36 (Play requirement since 31 Aug 2026), minSdk 24. iOS 16.4+.
 
@@ -47,7 +55,7 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 
 ## Disagreements and how they were settled
 - *Tabs:* UI/UX wanted a 5th "Plus" tab; PM wanted 4 tabs with profile in the header. Built with 4 tabs (fewer targets, bigger labels in Arabic).
-- *Offline punch time:* the Mobile Developer and the PM want an offline punch to keep the phone's time; Security wants server time to stay authoritative. Settled: the app sends `occurred_at` (phone time, never rewritten), `client_id`, `queued` and `sent_at`, and the server decides (dedupe on `client_id`, correct a wrong phone clock from `sent_at`, flag the rest). See `docs/OFFLINE-SYNC.md`.
+- *Offline punch time:* the Mobile Developer and the PM want an offline punch to keep the phone's time; Security wants server time to stay authoritative. Settled: the app sends `occurred_at` (phone time, never rewritten), `client_id`, `queued`, `sent_at` and `elapsed_ms` (uptime clock), and the server decides (dedupe on `client_id`, correct a wrong phone clock from `elapsed_ms` or `sent_at`, hold for the manager a time it cannot believe, flag the rest). See `docs/OFFLINE-SYNC.md`.
 - *Confirm step:* UI/UX proposed an auto-confirm after 1.5 s with Annuler; built as an explicit Confirmer button to avoid accidental punches.
 
 ## Where the code is
@@ -55,7 +63,8 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 src/app/            screens (expo-router): welcome, connect, (tabs)/clock|planning|hours|leave, notifications, profile
 src/api/            demo API, error messages
 src/auth/           server URL rules, sign-in adapters, secure storage
-src/offline/        network status, punch outbox, clock-screen timeline, server clock
+src/offline/        server reachability, punch outbox, clock-screen timeline, server clock, uptime, storage rules
+modules/waqti-clock local Expo module: uptime clock and boot id (Kotlin, Swift)
 src/state/          session + API client, cached resources
 src/i18n/           FR/AR strings, Tunisian dates
 src/ui/             tokens, components, icons, logo
