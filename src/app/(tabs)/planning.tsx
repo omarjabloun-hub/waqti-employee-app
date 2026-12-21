@@ -30,7 +30,7 @@ export default function PlanningScreen() {
       <Segmented value={offset} onChange={setOffset} options={[{ value: "0", label: t("this_week") }, { value: "1", label: t("next_week") }]} />
       <Row>
         <Txt tone="textMuted" style={{ flex: 1 }}>{`${t("week_of")} ${fmt.longDate(from, lang, false)}`}</Txt>
-        {!!shifts.data?.length && <Txt v="small" w="semibold" num>{`${t("total_planned")} ${ltr(fmt.duration(total, lang))}`}</Txt>}
+        {!!shifts.data?.length && <Txt v="small" w="semibold" num>{`${t("total_planned")} ${fmt.duration(total, lang)}`}</Txt>}
       </Row>
       <DataAge at={shifts.updatedAt} error={shifts.error} />
       {shifts.error && !shifts.data ? <Notice tone="danger">{errorText(shifts.error, t)}</Notice> : null}

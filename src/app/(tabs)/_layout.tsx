@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Redirect, Tabs, useRouter } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,6 +28,15 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const online = useOnline();
   const box = useOutbox();
+  // A punch is in the queue for a few seconds during a normal clock-in
+  // (position, then the send): only say so once it has waited.
+  const [waited, setWaited] = useState(false);
+  const unsent = box.unsent > 0;
+  useEffect(() => {
+    if (!unsent) return setWaited(false);
+    const id = setTimeout(() => setWaited(true), 15_000);
+    return () => clearTimeout(id);
+  }, [unsent]);
 
   if (!session) return <Redirect href="/welcome" />;
 
@@ -36,7 +46,7 @@ export default function TabsLayout() {
       {session.mode === "demo" && <Strip tone="info" icon="info" text={t("demo_banner")} />}
       {needsLogin && <Strip tone="warning" icon="alert" text={t("relogin_banner")} onPress={() => router.push("/connect?relogin=1")} />}
       {!online && <Strip tone="warning" icon="offline" text={t("offline_banner")} />}
-      {online && !needsLogin && box.unsent > 0 && <Strip tone="warning" icon="sync" text={`${box.unsent} ${t("queued_n")}`} />}
+      {online && !needsLogin && waited && <Strip tone="warning" icon="sync" text={`${box.unsent} ${t("queued_n")}`} />}
     </>
   );
 

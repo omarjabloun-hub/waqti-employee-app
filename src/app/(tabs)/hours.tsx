@@ -40,9 +40,9 @@ export default function HoursScreen() {
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.m }}>
             <Tile label={t("worked")} value={fmt.duration(tot.worked, lang)} big />
-            <Tile label={t("overtime")} value={fmt.duration(ot, lang)} />
+            <Tile label={t("overtime")} value={fmt.durationShort(ot, lang)} />
             <Tile label={t("late")} value={fmt.minutes(tot.late, lang)} tone={tot.late > 0 ? "warning" : undefined} />
-            <Tile label={t("night")} value={fmt.duration(tot.night, lang)} />
+            <Tile label={t("night")} value={fmt.durationShort(tot.night, lang)} />
           </View>
           {week.data?.status === "approved" && <Notice tone="success">{t("week_approved")}</Notice>}
           {tot.days_to_fix > 0 && <Notice tone="warning" title={`${tot.days_to_fix} ${t("to_fix")}`}>{t("missing_punch")}</Notice>}
@@ -56,7 +56,7 @@ export default function HoursScreen() {
               {i > 0 && <Divider />}
               <Row style={{ paddingTop: space.s }}>
                 <Txt w="semibold" style={{ flex: 1 }}>{fmt.longDate(d.date, lang)}</Txt>
-                <Txt w="semibold" num>{ltr(fmt.duration(d.worked, lang))}</Txt>
+                <Txt w="semibold" num>{fmt.duration(d.worked, lang)}</Txt>
               </Row>
               <Row style={{ flexWrap: "wrap" }}>
                 {d.punches.length > 0 ? (
@@ -105,7 +105,7 @@ function Tile({ label, value, big, tone }: { label: string; value: string; big?:
   return (
     <Card style={{ flexBasis: big ? "100%" : "30%", flexGrow: 1, gap: 2 }}>
       <Txt v="caption" tone="textMuted">{label}</Txt>
-      <Txt v={big ? "h1" : "title"} w="semibold" num tone={tone === "warning" ? "warning" : "text"}>{ltr(value)}</Txt>
+      <Txt v={big ? "h1" : "title"} w="semibold" num numberOfLines={1} tone={tone === "warning" ? "warning" : "text"}>{value}</Txt>
     </Card>
   );
 }

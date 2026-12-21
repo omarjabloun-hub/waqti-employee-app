@@ -258,7 +258,7 @@ const WEEKDAYS = {
 };
 const WEEKDAYS_SHORT = {
   fr: ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"],
-  ar: ["إثن", "ثلا", "أرب", "خمي", "جمع", "سبت", "أحد"],
+  ar: ["الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"],
 };
 
 const parse = (d: string) => new Date(`${d}T12:00:00Z`);
@@ -277,12 +277,21 @@ export const fmt = {
     const x = parse(d);
     return `${x.getUTCDate()} ${(lang === "fr" ? MONTHS_SHORT_FR : MONTHS.ar)[x.getUTCMonth()]}`;
   },
-  /** 125 → "2 h 05" / "2 س 05" */
+  /** 125 → "2 h 05" / "2 س 05 د" */
   duration: (min: number, lang: Lang) => {
     const m = Math.max(0, Math.round(min));
     const h = Math.floor(m / 60);
     const r = String(m % 60).padStart(2, "0");
-    return lang === "ar" ? `${h} س ${r}` : `${h} h ${r}`;
+    // Arabic: each number followed by its own unit ("43 س 30 د"), so the
+    // right-to-left order reads correctly without bidi marks.
+    return lang === "ar" ? `${h} س ${r} د` : `${h} h ${r}`;
+  },
+  /** For narrow tiles: "2 h 05" / "2:05 س" */
+  durationShort: (min: number, lang: Lang) => {
+    const m = Math.max(0, Math.round(min));
+    const h = Math.floor(m / 60);
+    const r = String(m % 60).padStart(2, "0");
+    return lang === "ar" ? `${h}:${r} س` : `${h} h ${r}`;
   },
   minutes: (n: number, lang: Lang) => `${Math.round(n)} ${lang === "ar" ? "دق" : "min"}`,
   days: (n: number, lang: Lang) => {

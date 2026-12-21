@@ -52,6 +52,15 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { rtl, t } = useLang();
+  // iOS can leave a spinner stuck when `refreshing` turns true without a pull
+  // (a background reload, or the restart into Arabic): only a pull shows it.
+  const [pulled, setPulled] = useState(false);
+  useEffect(() => {
+    if (pulled && !refreshing) {
+      const id = setTimeout(() => setPulled(false), 250);
+      return () => clearTimeout(id);
+    }
+  }, [pulled, refreshing]);
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.s, backgroundColor: c.bg }]}>
       {back && (
@@ -74,7 +83,7 @@ export function Screen({
       {scroll ? (
         <ScrollView
           contentContainerStyle={{ padding: space.l, paddingBottom: space.xxxl, gap: space.m }}
-          refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} colors={[c.primary]} /> : undefined}
+          refreshControl={onRefresh ? <RefreshControl refreshing={pulled && !!refreshing} onRefresh={() => { setPulled(true); onRefresh(); }} tintColor={c.primary} colors={[c.primary]} /> : undefined}
           keyboardShouldPersistTaps="handled"
         >
           {children}
@@ -257,7 +266,7 @@ export function Field({ label, error, help, ...input }: TextInputProps & { label
         {...input}
         style={[
           s.input,
-          { backgroundColor: c.layer, color: c.text, borderBottomColor: error ? c.danger : c.border, fontFamily: fonts(lang).regular, textAlign: rtl ? "right" : "left" },
+          { backgroundColor: c.layerAlt, color: c.text, borderBottomColor: error ? c.danger : c.border, fontFamily: fonts(lang).regular, textAlign: rtl ? "right" : "left" },
           input.multiline && { minHeight: 88, textAlignVertical: "top" },
         ]}
       />

@@ -53,7 +53,6 @@ export default function Profile() {
 
       <Card title={t("sync_title")}>
         <SyncPanel always />
-        <Button kind="secondary" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={syncNow} />
         {session?.mode === "demo" && (
           <>
             <Divider />
