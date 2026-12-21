@@ -2,8 +2,14 @@
    it is written. No React here, so the crash cases are tested directly.
 
    On disk:
-     AsyncStorage  waqti.session.v2 = { session, me }     one write
+     AsyncStorage  waqti.session.v2 = { session, me }     one write, sealed
      secure store  waqti.auth.v2    = { token, scope }    one write
+
+   The session is sealed with the key of this install (offline/vault.ts): it
+   names the employee, their email and their company. One written in clear by
+   an earlier build is read and sealed at the next start. One that does not
+   open (the key is gone, and the token with it) is "signed out": queued
+   punches stay for the next sign-in.
 
    Signing in (possibly as another account than the one on disk):
      1. ask the server who the new token belongs to (GET /v1/me), with the
@@ -18,6 +24,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Me } from "../../vendor/api-client/index.ts";
 import { secure } from "../auth/secure";
+import { isSealed, open, seal, vaultEnabled } from "../offline/vault";
 import { AUTH_KEY, LEGACY_TOKEN_KEY, clearAuth, makeClient, readAuth, scopeOf, writeAuth, type Session } from "./client";
 
 export const SESSION_KEY = "waqti.session.v2";
@@ -32,6 +39,15 @@ export type Account = {
   /** False when the phone holds no token that belongs to this account: it must sign in again before anything is sent. */
   hasToken: boolean;
 };
+
+/** The session as it is stored: sealed, or in clear while no key can be had (signing in must still work). */
+async function sessionBody(text: string): Promise<string> {
+  try {
+    return await seal(SESSION_KEY, text);
+  } catch {
+    return text;
+  }
+}
 
 function validSession(x: unknown): Session | null {
   if (!x || typeof x !== "object") return null;
@@ -48,9 +64,15 @@ export async function restoreAccount(): Promise<Account | null> {
   try {
     const raw = await AsyncStorage.getItem(SESSION_KEY);
     if (raw) {
-      const r = JSON.parse(raw) as { session?: unknown; me?: Me | null };
+      const text = isSealed(raw) ? await open(SESSION_KEY, raw) : raw;
+      const r = JSON.parse(text) as { session?: unknown; me?: Me | null };
       session = validSession(r.session);
       me = r.me ?? null;
+      // Written in clear by an earlier build (or while there was no key): seal it now, before anything else writes it.
+      if (session && text === raw && vaultEnabled()) {
+        const body = await sessionBody(text);
+        if (body !== text) await AsyncStorage.setItem(SESSION_KEY, body).catch(() => undefined);
+      }
     } else {
       const old = await AsyncStorage.getItem(OLD_SESSION_KEY);
       const oldMe = await AsyncStorage.getItem(OLD_ME_KEY);
@@ -84,7 +106,7 @@ export async function persistSignIn(s: Session, token: string | null): Promise<{
   if (!scope) throw new Error("the server did not say who is signed in");
   if (s.mode === "server" && token) await writeAuth(token, scope);
   else await clearAuth();
-  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ session: s, me }));
+  await AsyncStorage.setItem(SESSION_KEY, await sessionBody(JSON.stringify({ session: s, me })));
   await AsyncStorage.multiRemove([OLD_SESSION_KEY, OLD_ME_KEY]).catch(() => undefined);
   await secure.del(LEGACY_TOKEN_KEY).catch(() => undefined);
   return { me, scope };

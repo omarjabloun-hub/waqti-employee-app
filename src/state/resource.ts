@@ -1,10 +1,11 @@
 /* Tiny data layer: load, cache in memory and on the phone, show the cached
    copy when offline, reload on demand or when something invalidates it.
-   The copies on the phone are trimmed at start and may be dropped at any time
-   to make room for a punch (offline/storage.ts). */
+   The copies on the phone are sealed with the key of this install, trimmed at
+   start and may be dropped at any time: to make room for a punch, or because
+   the key they were sealed with is gone (offline/storage.ts). */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CACHE_PREFIX } from "../offline/storage";
+import { CACHE_PREFIX, readCached, writeCached } from "../offline/storage";
 
 type Entry = { data: unknown; at: number };
 const mem = new Map<string, Entry>();
@@ -56,7 +57,7 @@ export function useResource<T>(key: string, fn: () => Promise<T>): Resource<T> {
       const data = await fnRef.current();
       const at = Date.now();
       mem.set(k, { data, at });
-      void AsyncStorage.setItem(stored(k), JSON.stringify({ data, at })).catch(() => undefined);
+      void writeCached(stored(k), { data, at });
       if (keyRef.current === k) setState({ data, error: null, loading: false, at });
     } catch (error) {
       if (keyRef.current === k) setState((s) => ({ ...s, error, loading: false }));
@@ -68,13 +69,12 @@ export function useResource<T>(key: string, fn: () => Promise<T>): Resource<T> {
     const e = mem.get(key);
     setState({ data: e?.data as T | undefined, error: null, loading: true, at: e?.at ?? null });
     if (!e)
-      void AsyncStorage.getItem(stored(key))
-        .then((raw) => {
-          if (!raw || !alive || mem.has(key)) return;
-          const c = JSON.parse(raw) as Entry;
+      void readCached(stored(key))
+        .then((c) => {
+          if (!c || !alive || mem.has(key)) return; // an unreadable copy is just no copy
           setState((s) => (s.data === undefined ? { ...s, data: c.data as T, at: c.at } : s));
         })
-        .catch(() => undefined); // an unreadable copy is just no copy
+        .catch(() => undefined);
     void reload();
     const set = subs.get(key) ?? new Set();
     const f = () => void reload();

@@ -5,6 +5,7 @@ import { classify } from "../offline/outbox";
 import { __resetClockForTests, clockOffset, noteServerTime, setClockOrigin, SKEW_MAX_AGE_MS } from "../offline/serverClock";
 import { __resetNetForTests, __setLinkForTests, net, noteReach, onNetChange, PROBE_FIRST_MS, setServer, simulateOffline } from "../offline/net";
 import { elapsedMs } from "../offline/uptime";
+import { __resetVaultForTests, isSealed } from "../offline/vault";
 import { SESSION_KEY, persistSignIn, restoreAccount } from "../state/account";
 import { AUTH_KEY, LEGACY_TOKEN_KEY, legacyScopeMatcher, makeClient, newEpoch, punchSender, readAuth, scopeOf, serverOrigin, writeAuth, type Session } from "../state/client";
 
@@ -52,6 +53,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   for (const k of Object.keys(vault)) delete vault[k];
   mockVault.gate = null;
+  __resetVaultForTests();
   mockUptime.now = null;
   __resetClockForTests();
   __resetNetForTests();
@@ -193,6 +195,37 @@ describe("B2: the token is stored with its owner", () => {
     expect(await restoreAccount()).toBeNull();
     await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ session: { mode: "server", url: 5 }, me: meA }));
     expect(await restoreAccount()).toBeNull();
+  });
+
+  it("the session on the phone is sealed: no name, email or server can be read in it", async () => {
+    serve(() => json(meA));
+    await persistSignIn(S, "token-A");
+    const raw = (await AsyncStorage.getItem(SESSION_KEY))!;
+    expect(isSealed(raw)).toBe(true);
+    for (const secret of ["a@example.tn", "user-a", "rh.example.tn", "Atelier"]) expect(raw + atob(raw.slice(4))).not.toContain(secret);
+    __resetVaultForTests(); // the app is killed
+    expect(await restoreAccount()).toMatchObject({ scope: SA, hasToken: true, me: { email: "a@example.tn" } });
+  });
+
+  it("a session written in clear by an earlier build is read and sealed at the next start", async () => {
+    await signedInAsA();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ session: S, me: meA }));
+    expect(await restoreAccount()).toMatchObject({ scope: SA, hasToken: true });
+    expect(isSealed((await AsyncStorage.getItem(SESSION_KEY))!)).toBe(true);
+    __resetVaultForTests();
+    expect(await restoreAccount()).toMatchObject({ scope: SA, hasToken: true, me: { user_id: "user-a" } });
+  });
+
+  it("the key is gone (restore on another phone): signed out, like the token that went with it", async () => {
+    serve(() => json(meA));
+    await persistSignIn(S, "token-A");
+    for (const k of Object.keys(vault)) delete vault[k];
+    __resetVaultForTests();
+    expect(await restoreAccount()).toBeNull();
+    // Signing in again works, with a new key.
+    await persistSignIn(S, "token-A");
+    __resetVaultForTests();
+    expect(await restoreAccount()).toMatchObject({ scope: SA, hasToken: true });
   });
 });
 

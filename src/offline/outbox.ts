@@ -47,7 +47,12 @@
    on the phone". Any other send says `queued: true` and is always recorded.
 
    Storage: one key, `waqti.outbox.v2` = { v: 2, rev, items: Item[] },
-   rewritten whole at each change (one write = one consistent state). On the
+   rewritten whole at each change (one write = one consistent state) and
+   sealed with the key of this install (offline/vault.ts). A queue written in
+   clear by an earlier build is read as it is and sealed by the write that
+   follows. A sealed queue that does not open (the key is gone, or the value
+   was damaged) is copied aside untouched and reported; while the key cannot
+   be read at all, the stored queue is left alone. On the
    web (previews only) several tabs share that key: a tab re-reads and merges
    before it writes (under a Web Lock when the browser has them) and adopts
    what another tab wrote. */
@@ -58,6 +63,7 @@ import { AppState, Platform } from "react-native";
 import { ApiError, type Direction } from "../../vendor/api-client/index.ts";
 import { net, onNetChange } from "./net";
 import { dropCache, timed } from "./storage";
+import { VaultOpenError, isSealed, open, seal, vaultEnabled } from "./vault";
 import { uptimeNow, type Uptime } from "./uptime";
 
 export const OUTBOX_KEY = "waqti.outbox.v2";
@@ -400,6 +406,24 @@ function parseStore(raw: string): { items: Item[]; bad: boolean; rev: string | n
   return { items, bad, rev };
 }
 
+type Stored = { items: Item[]; bad: boolean; rev: string | null; clear: boolean };
+
+/** Reads the stored queue, sealed or written in clear by an earlier build (or by the web build).
+    `bad` also when it is sealed and does not open: the key is gone, or the value was damaged or moved.
+    `clear` when it must be sealed by the next write.
+    Throws VaultUnavailable when the key cannot be read right now: the stored queue must then be left as it is. */
+async function readStore(raw: string): Promise<Stored> {
+  if (!isSealed(raw)) return { ...parseStore(raw), clear: vaultEnabled() };
+  let text: string;
+  try {
+    text = await open(OUTBOX_KEY, raw);
+  } catch (e) {
+    if (e instanceof VaultOpenError) return { items: [], bad: true, rev: null, clear: false };
+    throw e;
+  }
+  return { ...parseStore(text), clear: false };
+}
+
 /** The v1 queue had no scope and called a final refusal "failed". */
 function parseV1(raw: string): { items: Item[]; bad: boolean } {
   let data: unknown;
@@ -425,13 +449,51 @@ function parseV1(raw: string): { items: Item[]; bad: boolean } {
   return { items, bad };
 }
 
-/** Keeps a copy of a queue we could not fully read, so nothing is ever wiped. */
-async function setAside(raw: string) {
-  storageProblem = "corrupt";
+/** What is written for a copy kept aside: a sealed queue as it is (it only opens with the key and the name it was
+    written under, `OUTBOX_KEY`); a clear one sealed under the copy's own name, or as it is while there is no key. */
+async function asideBody(name: string, raw: string): Promise<string> {
+  if (isSealed(raw)) return raw;
   try {
-    await timed(AsyncStorage.setItem(`${OUTBOX_CORRUPT_PREFIX}${Date.now()}`, raw));
+    return await seal(name, raw);
   } catch {
-    /* storage is failing as a whole; the problem is shown to the employee */
+    return raw;
+  }
+}
+
+/** Keeps a copy of a queue we could not fully read, so nothing is ever wiped. False when the copy could not be
+    written: the stored queue must then not be written over. */
+async function setAside(raw: string): Promise<boolean> {
+  storageProblem = "corrupt";
+  const name = `${OUTBOX_CORRUPT_PREFIX}${Date.now()}`;
+  const body = await asideBody(name, raw);
+  try {
+    await timed(AsyncStorage.setItem(name, body));
+    return true;
+  } catch {
+    /* punches come first: free the copies of screens' data, then try once more */
+  }
+  try {
+    await dropCache();
+    await timed(AsyncStorage.setItem(name, body));
+    return true;
+  } catch {
+    return false; // storage is failing as a whole; the problem is shown to the employee
+  }
+}
+
+/** Copies kept aside by earlier builds were written in clear: seal them. */
+async function sealAsides() {
+  if (!vaultEnabled()) return;
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(OUTBOX_CORRUPT_PREFIX));
+    if (!keys.length) return;
+    for (const [k, raw] of await AsyncStorage.multiGet(keys)) {
+      if (raw == null || isSealed(raw)) continue;
+      const body = await asideBody(k, raw);
+      if (body !== raw) await timed(AsyncStorage.setItem(k, body));
+    }
+  } catch {
+    /* they stay as they were */
   }
 }
 
@@ -468,12 +530,19 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
 
 /** One write of the whole queue, with a time limit. If the storage answers after we gave up on it, that late
     write may have put an older state on top of a newer one: the current state is written again. */
-function put(): Promise<void> {
+async function put(): Promise<void> {
   const rev = `${writer}.${++revSeq}`;
-  const body = JSON.stringify({ v: 2, rev, items: all });
-  return timed(AsyncStorage.setItem(OUTBOX_KEY, body), undefined, () => void commit(all)).then(() => {
-    lastRev = rev;
-  });
+  const text = JSON.stringify({ v: 2, rev, items: all });
+  let body = text;
+  try {
+    body = await seal(OUTBOX_KEY, text);
+  } catch {
+    // No key can be had (the Keystore does not answer or cannot keep one). Punches come first: the queue is written
+    // in clear, as earlier builds did, and sealed by the first write of a start where the key is there.
+    // A sealed queue that could not be read is not written over: `write` stops before coming here.
+  }
+  await timed(AsyncStorage.setItem(OUTBOX_KEY, body), undefined, () => void commit(all));
+  lastRev = rev;
 }
 
 async function write(): Promise<void> {
@@ -481,9 +550,10 @@ async function write(): Promise<void> {
     // The queue could not be read at start, or another tab may have written: read it now so this write erases nothing.
     const raw = await timed(AsyncStorage.getItem(OUTBOX_KEY));
     if (raw != null) {
-      const old = parseStore(raw);
+      // Throws while the key cannot be read: the write fails and the stored queue stays as it is.
+      const old = await readStore(raw);
       if (unread) {
-        if (old.bad) await setAside(raw);
+        if (old.bad && !(await setAside(raw))) throw new Error("no copy could be kept of the stored queue");
         all = merge(old.items, all);
       } else if (old.rev !== lastRev) all = mergeForeign(old.items, all);
     }
@@ -535,15 +605,29 @@ async function doLoad() {
   }
   let stored: Item[] = [];
   let dirty = false;
+  let s: Stored | null = null;
   if (raw != null) {
-    const s = parseStore(raw);
+    try {
+      s = await readStore(raw);
+    } catch {
+      // The key cannot be read right now: nothing is known of the stored queue. It is read again, and merged,
+      // before the first write.
+      unread = true;
+      storageProblem = "read";
+    }
+  }
+  if (s) {
     if (s.bad) {
-      await setAside(raw);
+      // Without a copy the stored queue is not written over: the write that follows tries the copy again first.
+      if (!(await setAside(raw as string))) unread = true;
       dirty = true;
     }
+    // Written in clear by an earlier build: the write that follows seals it. Killed before that write, the clear
+    // queue is still there and the next start does the same.
+    if (s.clear) dirty = true;
     stored = s.items;
     lastRev = s.rev;
-  } else if (!unread) {
+  } else if (raw == null && !unread) {
     let old: string | null = null;
     try {
       old = await AsyncStorage.getItem(OUTBOX_KEY_V1);
@@ -574,6 +658,7 @@ async function doLoad() {
     all = next;
     refresh();
   }
+  void sealAsides();
 }
 
 function expired(i: Item) {
@@ -592,7 +677,7 @@ async function adopt() {
   try {
     const raw = await AsyncStorage.getItem(OUTBOX_KEY);
     if (raw == null) return;
-    const s = parseStore(raw);
+    const s = await readStore(raw);
     if (s.rev === lastRev) return;
     lastRev = s.rev;
     all = mergeForeign(s.items, all);

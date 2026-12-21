@@ -8,6 +8,7 @@ import {
   __adoptForTests, __resetOutboxForTests, activate, authOk, backoffMs, classify, confirmSeen, deactivate, dismiss, enqueue, flush, loadOutbox, newClientId, outboxView, release,
   isAck, sane, toldSaved, unsentFor, waitSettled, whenIdle, type Item, type Sender,
 } from "../offline/outbox";
+import { __resetVaultForTests, isSealed, open } from "../offline/vault";
 
 jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
 
@@ -21,7 +22,12 @@ const punch = (scope: string, direction: Item["direction"] = "in", id = `client-
   occurred_at: new Date(Date.parse("2026-12-19T07:00:00Z") + n * 60_000).toISOString(),
 });
 
-const stored = async () => (JSON.parse((await AsyncStorage.getItem(OUTBOX_KEY)) ?? '{"items":[]}') as { items: Item[] }).items;
+/** What is stored under a key, opened if it is sealed (native builds seal the queue: see offline/vault). */
+const clearText = async (key: string) => {
+  const raw = await AsyncStorage.getItem(key);
+  return raw != null && isSealed(raw) ? open(key, raw) : raw;
+};
+const stored = async () => (JSON.parse((await clearText(OUTBOX_KEY)) ?? '{"items":[]}') as { items: Item[] }).items;
 const ids = (items: Item[]) => items.map((i) => i.client_id);
 const tick = () => jest.advanceTimersByTimeAsync(0);
 /** What the server answers for a recorded punch, as far as the outbox looks at it. */
@@ -45,6 +51,7 @@ const netError = () => new TypeError("Network request failed");
 
 beforeEach(async () => {
   __resetOutboxForTests();
+  __resetVaultForTests();
   await AsyncStorage.clear();
   jest.clearAllTimers();
 });
@@ -532,7 +539,7 @@ describe("storage", () => {
     expect(outboxView().storageProblem).toBe("corrupt");
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(OUTBOX_CORRUPT_PREFIX));
     expect(keys).toHaveLength(1);
-    expect(await AsyncStorage.getItem(keys[0])).toContain("lost-0001");
+    expect(await clearText(keys[0])).toContain("lost-0001");
     await enqueue(punch(A, "in", "after-bad1"));
     expect(ids(await stored())).toEqual(["after-bad1"]);
   });
@@ -547,7 +554,7 @@ describe("storage", () => {
     expect(outboxView().storageProblem).toBe("corrupt");
     expect(outboxView().items[0]).toMatchObject({ client_id: "good-0001", attempts: 2 });
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(OUTBOX_CORRUPT_PREFIX));
-    expect(await AsyncStorage.getItem(keys[0])).toContain("bad-00001");
+    expect(await clearText(keys[0])).toContain("bad-00001");
   });
 
   it("does not erase a queue it could not read at start", async () => {
@@ -583,7 +590,7 @@ describe("storage", () => {
     await AsyncStorage.setItem(OUTBOX_KEY_V1, "[{oops");
     await loadOutbox();
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(OUTBOX_CORRUPT_PREFIX));
-    expect(await AsyncStorage.getItem(keys[0])).toBe("[{oops");
+    expect(await clearText(keys[0])).toBe("[{oops");
   });
 });
 
@@ -987,7 +994,7 @@ describe("S8: two tabs of the web preview share one queue", () => {
     await enqueue(punch(A, "out", "tab-both-1"));
     await idle();
     // The other tab: it saw tab-both-1 and got it confirmed, and it has a punch of its own.
-    const other = JSON.parse((await AsyncStorage.getItem(OUTBOX_KEY))!) as { items: Item[] };
+    const other = JSON.parse((await clearText(OUTBOX_KEY))!) as { items: Item[] };
     await AsyncStorage.setItem(
       OUTBOX_KEY,
       JSON.stringify({
@@ -1011,7 +1018,7 @@ describe("S8: two tabs of the web preview share one queue", () => {
     });
     await enqueue(punch(A, "in", "gone-00001"));
     await idle();
-    const before = await AsyncStorage.getItem(OUTBOX_KEY);
+    const before = await clearText(OUTBOX_KEY);
     await dismiss("gone-00001");
     // The other tab had not seen the removal and writes its copy back, with a new punch.
     const theirs = JSON.parse(before!) as { items: Item[] };
