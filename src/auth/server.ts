@@ -108,6 +108,9 @@ export async function betterAuthSignIn(authUrl: string, email: string, password:
     method: "POST",
     // A phone sends no Origin; Better Auth's origin check trusts its own.
     headers: { "content-type": "application/json", origin },
+    // Keep the session cookie in the native cookie jar too: a server without
+    // Better Auth's bearer plugin only accepts the cookie at /api/auth/token.
+    credentials: "include",
     body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
   });
   if (!r.ok) throw new Error("signin_failed");
@@ -121,7 +124,10 @@ export async function betterAuthSignIn(authUrl: string, email: string, password:
 /** Exchanges a Better Auth session for a short-lived API JWT (kept in memory only). */
 export async function betterAuthJwt(authUrl: string, session: string): Promise<{ jwt: string; exp: number } | null> {
   const origin = new URL(authUrl).origin;
-  const r = await withTimeout(`${origin}/api/auth/token`, { headers: { authorization: `Bearer ${session}` } });
+  const r = await withTimeout(`${origin}/api/auth/token`, {
+    headers: { authorization: `Bearer ${session}` },
+    credentials: "include",
+  });
   if (r.status === 401) return null;
   if (!r.ok) throw new Error("token_failed");
   const { token } = (await r.json()) as { token: string };
@@ -140,5 +146,5 @@ export function jwtExp(jwt: string): number {
 
 export async function betterAuthSignOut(authUrl: string, session: string) {
   const origin = new URL(authUrl).origin;
-  await withTimeout(`${origin}/api/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session}`, origin } }).catch(() => undefined);
+  await withTimeout(`${origin}/api/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session}`, origin }, credentials: "include" }).catch(() => undefined);
 }
