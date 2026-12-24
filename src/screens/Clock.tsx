@@ -22,7 +22,7 @@ import { Piece } from "../ui/Flow";
 import { SlideToConfirm } from "../ui/SlideToConfirm";
 import { TableClock, type Seat } from "../ui/TableClock";
 import { Block, Button, Group, Line, Notice, Num, Row, Sheet, Skeleton, Tag, Txt, ltr, shiftKind, useToast, type Tone } from "../ui/kit";
-import { DataAge, SyncPanel } from "../ui/sync";
+import { DataAge, SyncProblems, SyncWaiting, useNeedsLogin, useWaiting } from "../ui/sync";
 import { space, usePalette } from "../ui/theme";
 
 /** How long the screen waits for the server's answer before saying "saved on the phone": a little more than the
@@ -71,6 +71,8 @@ export default function ClockScreen() {
   // Correction requests: a punch the server keeps "to validate" leaves the list once its request is decided.
   const fixes = useResource("fixes", () => api.myFixRequests());
   const box = useOutbox();
+  const waiting = useWaiting();
+  const needsLogin = useNeedsLogin();
 
   const [confirm, setConfirm] = useState<Direction | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,7 +161,7 @@ export default function ClockScreen() {
   // The slider stays above the fold on small phones: the clock gives way first.
   const dial = Math.round(Math.min(196, Math.max(104, Math.min(width * 0.5, height * 0.23 - (height < 700 ? 24 : 0)))));
 
-  // Two pieces: the notices of the first one come and go with the network, today's punches stay in place below.
+  // Two pieces, so that today's punches hold their place. What comes and goes with the network is said under them.
   return (
     <>
       <Piece n={0} style={{ paddingBottom: 0 }}>
@@ -214,8 +216,7 @@ export default function ClockScreen() {
           </View>
         </View>
 
-        <DataAge at={week.updatedAt} error={week.error} />
-        <SyncPanel />
+        <SyncProblems />
         {geo && geo !== "locating" && geo.status === "denied" && Platform.OS !== "web" && box.refused.some((q) => q.refusal?.code === "position_required") && (
           <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
             <Txt v="small" w="bold" tone="blueText">{t("geo_settings")}</Txt>
@@ -243,6 +244,8 @@ export default function ClockScreen() {
             <Txt v="caption" tone="ink2" style={{ flex: 1 }}>{t("geo_note")}</Txt>
           </Row>
         </Group>
+        {waiting && !needsLogin && <SyncWaiting />}
+        <DataAge at={week.updatedAt} error={week.error} />
       </Piece>
 
       <Sheet open={confirm !== null} onClose={() => !busy && setConfirm(null)} icon={confirm ? DIR_ICON[confirm] : undefined} title={confirm ? t(`confirm_${confirm}` as Key) + " " + ltr(hhmm(now.minute)) : ""}>

@@ -55,7 +55,7 @@ export default function Profile() {
       </Group>
 
       <Group title={t("sync_title")}>
-        <SyncPanel always />
+        <SyncPanel />
         {session?.mode === "demo" && (
           <View style={{ marginTop: space.m }}>
             <Toggle value={simulated} onChange={simulateOffline} label={t("simulate_offline")} sub={t("simulate_offline_sub")} />

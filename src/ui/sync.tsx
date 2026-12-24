@@ -2,6 +2,7 @@
    punches waiting to be sent, a session to renew, punches the server refused,
    and when the phone last heard from the server. */
 import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { ApiError } from "../../vendor/api-client/index.ts";
 import { errorText } from "../api/errors";
@@ -36,42 +37,83 @@ export function useNeedsLogin() {
   return needsLogin || box.needsLogin;
 }
 
-export function SyncPanel({ always = false }: { always?: boolean }) {
+/** Punches wait on the phone and it is worth saying: there is no network, or they have waited. During a normal
+    clock-in a punch is in the queue for a few seconds (position, then the send): nothing is said then. */
+export function useWaiting() {
+  const box = useOutbox();
+  const online = useOnline();
+  const unsent = box.unsent > 0;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!unsent) return setWaited(false);
+    const id = setTimeout(() => setWaited(true), 15_000);
+    return () => clearTimeout(id);
+  }, [unsent]);
+  return unsent && (!online || waited);
+}
+
+/** The profile's full account: what is wrong, what waits, and when the server last answered. */
+export function SyncPanel() {
+  const { t, lang } = useLang();
+  const box = useOutbox();
+  const clock = useServerClock();
+  const needsLogin = useNeedsLogin();
+  const c = usePalette();
+  return (
+    <View style={{ gap: space.s }}>
+      <SyncProblems />
+      {needsLogin ? null : box.unsent > 0 ? (
+        <SyncWaiting />
+      ) : !box.loaded ? (
+        <Txt v="small" tone="ink2">{t("sync_loading")}</Txt>
+      ) : box.refused.length === 0 ? (
+        <Row gap={space.s}>
+          <Icon name="check" size={20} color={c.green} />
+          <Txt v="small" style={{ flex: 1 }}>{t("sync_all_sent")}</Txt>
+        </Row>
+      ) : null}
+      {box.loaded && <Txt v="caption" tone="ink2">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>}
+    </View>
+  );
+}
+
+/** Punches on the phone that are not sent yet. */
+export function SyncWaiting() {
+  const { t, lang } = useLang();
+  const box = useOutbox();
+  const online = useOnline();
+  return (
+    <Notice
+      tone="info"
+      icon="phone"
+      title={fmt.queued(box.unsent, lang)}
+      action={<Button kind="quiet" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={() => void flush({ manual: true })} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
+    >
+      {box.syncing && online ? t("syncing") : box.lastError && online ? t("sync_retry") : t("saved_offline")}
+    </Notice>
+  );
+}
+
+/** What the employee has to know or do about their punches. Nothing at all when all is well. */
+export function SyncProblems() {
   const { t, lang } = useLang();
   const router = useRouter();
   const box = useOutbox();
   const clock = useServerClock();
   const needsLogin = useNeedsLogin();
-  const online = useOnline();
-  const c = usePalette();
   const skewMin = Math.round(Math.abs(clock.offset_ms) / 60_000);
+  if (!box.storageProblem && !needsLogin && !box.blocked.length && !box.held.length && !box.refused.length && skewMin === 0 && box.others === 0) return null;
 
   return (
     <View style={{ gap: space.s }}>
       {/* The phone could not read or write its storage: said first, a punch may only be in memory. */}
       {box.storageProblem && <Notice tone="danger">{t(box.storageProblem === "corrupt" ? "storage_corrupt" : "storage_write")}</Notice>}
 
-      {needsLogin ? (
+      {needsLogin && (
         <Notice tone="warning" title={t("relogin_title")} action={<Button icon="lock" label={t("relogin")} onPress={() => router.push("/connect?relogin=1")} style={{ marginTop: space.s }} />}>
           {box.unsent > 0 ? `${t("relogin_text")} (${box.unsent})` : t("relogin_text")}
         </Notice>
-      ) : box.unsent > 0 ? (
-        <Notice
-          tone="info"
-          icon="phone"
-          title={fmt.queued(box.unsent, lang)}
-          action={<Button kind="quiet" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={() => void flush({ manual: true })} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
-        >
-          {box.syncing && online ? t("syncing") : box.lastError && online ? t("sync_retry") : t("saved_offline")}
-        </Notice>
-      ) : always && !box.loaded ? (
-        <Txt v="small" tone="ink2">{t("sync_loading")}</Txt>
-      ) : always && box.refused.length === 0 ? (
-        <Row gap={space.s}>
-          <Icon name="check" size={20} color={c.green} />
-          <Txt v="small" style={{ flex: 1 }}>{t("sync_all_sent")}</Txt>
-        </Row>
-      ) : null}
+      )}
 
       {box.blocked.map((q) => {
         const at = localOf(q.occurred_at);
@@ -114,10 +156,6 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
       {skewMin > 0 && <Notice tone="warning">{`${t("clock_skew")} (${ltr(`${clock.offset_ms > 0 ? "+" : "−"}${skewMin} min`)})`}</Notice>}
 
       {box.others > 0 && <Txt v="caption" tone="ink2">{fmt.othersQueued(box.others, lang)}</Txt>}
-
-      {(always || box.unsent > 0 || needsLogin) && box.loaded && (
-        <Txt v="caption" tone="ink2">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>
-      )}
     </View>
   );
 }

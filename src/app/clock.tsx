@@ -15,7 +15,7 @@ import { useApi, useSession } from "../state/session";
 import { Flow } from "../ui/Flow";
 import { BarButton, Strip } from "../ui/kit";
 import { Logo } from "../ui/Logo";
-import { useNeedsLogin } from "../ui/sync";
+import { useNeedsLogin, useWaiting } from "../ui/sync";
 
 export default function Home() {
   const { session } = useSession();
@@ -28,16 +28,8 @@ function Page({ demo }: { demo: boolean }) {
   const needsLogin = useNeedsLogin();
   const online = useOnline();
   const box = useOutbox();
+  const waiting = useWaiting();
   const [refreshing, setRefreshing] = useState(false);
-  // A punch is in the queue for a few seconds during a normal clock-in
-  // (position, then the send): only say so once it has waited.
-  const [waited, setWaited] = useState(false);
-  const unsent = box.unsent > 0;
-  useEffect(() => {
-    if (!unsent) return setWaited(false);
-    const id = setTimeout(() => setWaited(true), 15_000);
-    return () => clearTimeout(id);
-  }, [unsent]);
 
   // The outbox itself is opened by the session (state/session.tsx): here we only say what it holds.
   const banners = (
@@ -45,7 +37,7 @@ function Page({ demo }: { demo: boolean }) {
       {demo && <Strip tone="info" icon="info" text={t("demo_banner")} />}
       {needsLogin && <Strip tone="warning" icon="lock" text={t("relogin_banner")} onPress={() => router.push("/connect?relogin=1")} />}
       {!online && <Strip tone="warning" icon="offline" text={t("offline_banner")} />}
-      {online && !needsLogin && waited && <Strip tone="warning" icon="sync" text={fmt.queued(box.unsent, lang)} />}
+      {online && !needsLogin && waiting && <Strip tone="warning" icon="sync" text={fmt.queued(box.unsent, lang)} />}
     </>
   );
 
