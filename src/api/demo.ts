@@ -7,7 +7,7 @@ import type * as T from "../../vendor/api-client/index.ts";
 import { addDays, mondayOf, tunisNow } from "../lib/time";
 import { linkUp } from "../offline/net";
 
-const KEY = "waqti.demo.v4";
+const KEY = "waqti.demo.v5";
 
 type DPunch = {
   id: string; date: string; minute: number; direction: T.Direction; source: T.Punch["source"]; at: string;
@@ -29,7 +29,7 @@ type State = {
 const EMP = "00000000-0000-4000-8000-0000000000a1";
 const TENANT: T.Tenant = {
   id: "00000000-0000-4000-8000-0000000000t1",
-  name: "Atelier Textile Monastir",
+  name: "Groupe Sahel",
   slug: "demo",
   edition: "essentiel",
   timezone: "Africa/Tunis",
@@ -39,10 +39,11 @@ const TENANT: T.Tenant = {
   clock_mode: "both",
 };
 const LEAVE_TYPES: T.LeaveType[] = [
-  { id: "lt-ca", code: "CA", name_fr: "Congé annuel", name_ar: "إجازة سنوية", paid: true, accrual_days_per_month: 1.5, requires_document: false, deducts_balance: true },
-  { id: "lt-mal", code: "MAL", name_fr: "Maladie", name_ar: "مرض", paid: true, accrual_days_per_month: 0, requires_document: true, deducts_balance: false },
-  { id: "lt-exc", code: "EXC", name_fr: "Congé exceptionnel (famille)", name_ar: "إجازة استثنائية (عائلية)", paid: true, accrual_days_per_month: 0, requires_document: false, deducts_balance: false },
-  { id: "lt-ss", code: "SS", name_fr: "Sans solde", name_ar: "بدون أجر", paid: false, accrual_days_per_month: 0, requires_document: false, deducts_balance: false },
+  // The codes and names of the real API (services/core-api/src/defaults.rs).
+  { id: "lt-annual", code: "annual", name_fr: "Congé annuel", name_ar: "عطلة سنوية", paid: true, accrual_days_per_month: 1.5, requires_document: false, deducts_balance: true },
+  { id: "lt-sick", code: "sick", name_fr: "Maladie", name_ar: "عطلة مرض", paid: true, accrual_days_per_month: 0, requires_document: true, deducts_balance: false },
+  { id: "lt-family", code: "family", name_fr: "Événement familial", name_ar: "مناسبة عائلية", paid: true, accrual_days_per_month: 0, requires_document: true, deducts_balance: false },
+  { id: "lt-unpaid", code: "unpaid", name_fr: "Sans solde", name_ar: "عطلة بدون أجر", paid: false, accrual_days_per_month: 0, requires_document: false, deducts_balance: false },
 ];
 const COLLEAGUES = [
   ["Youssef", "Trabelsi"],
@@ -71,7 +72,7 @@ function seed(): State {
   for (let w = -1; w <= 1; w++) {
     for (let d = 0; d < 7; d++) {
       const p = patternFor(w, d);
-      if (p) shifts.push({ id: id("sh"), day: addDays(mon, w * 7 + d), start_min: p[0], end_min: p[1], break_min: p[2], role: "Couture" });
+      if (p) shifts.push({ id: id("sh"), day: addDays(mon, w * 7 + d), start_min: p[0], end_min: p[1], break_min: p[2], role: "Vente" });
     }
   }
   const punches: DPunch[] = [];
@@ -88,11 +89,11 @@ function seed(): State {
   const created = new Date().toISOString();
   const leaves: T.LeaveRequest[] = [
     {
-      id: id("lr"), employee_id: EMP, leave_type_id: "lt-ca", code: "CA", start_date: addDays(mon, 23), end_date: addDays(mon, 25),
+      id: id("lr"), employee_id: EMP, leave_type_id: "lt-annual", code: "annual", start_date: addDays(mon, 23), end_date: addDays(mon, 25),
       half_day: false, days: 3, reason: "Mariage d'une cousine", status: "approved", decided_at: created, decision_note: null, created_at: created,
     },
     {
-      id: id("lr"), employee_id: EMP, leave_type_id: "lt-ca", code: "CA", start_date: addDays(mon, 37), end_date: addDays(mon, 37),
+      id: id("lr"), employee_id: EMP, leave_type_id: "lt-annual", code: "annual", start_date: addDays(mon, 37), end_date: addDays(mon, 37),
       half_day: true, days: 0.5, reason: null, status: "pending", decided_at: null, decision_note: null, created_at: created,
     },
   ];
@@ -182,9 +183,9 @@ function week(s: State, ws: string): T.WeekSheet {
   const worked = days.reduce((a, d) => a + d.worked, 0);
   const ot = Math.max(0, worked - 48 * 60);
   return {
-    employee: { id: EMP, matricule: "M-0142", first_name: "Amira", last_name: "Ben Salah", team: "Couture", site_id: null },
+    employee: { id: EMP, matricule: "M-0142", first_name: "Amira", last_name: "Ben Salah", team: "Vente", site_id: null },
     week_start: ws,
-    rule_set: "Textile 48 h",
+    rule_set: "Régime 48 h",
     days,
     totals: {
       worked,

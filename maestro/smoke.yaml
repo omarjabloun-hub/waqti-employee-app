@@ -17,22 +17,49 @@ appId: tn.waqti.employee
 - tapOn: "Confirmer"
 # The punch is confirmed when its line in "Pointages du jour" says "Envoyé"
 # (a toast comes and goes; the line stays).
-- scrollUntilVisible:
-    element: "Envoyé"
-    direction: DOWN
-    timeout: 60000
+# The whole app is one page: stop at the list first, then wait there for the line.
+- extendedWaitUntil:
+    visible: "Glisser pour pointer la sortie"
+    timeout: 30000
 - takeScreenshot: shots/03-clocked-in
+- scrollUntilVisible:
+    element: "Pointages du jour"
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Envoyé"
+    timeout: 60000
+- takeScreenshot: shots/03b-sent
 - tapOn: "Planning"
 - takeScreenshot: shots/04-planning
 - tapOn: "Heures"
 - takeScreenshot: shots/05-hours
 - tapOn: "Congés"
 - takeScreenshot: shots/06-leave
+- scrollUntilVisible:
+    element: "Demander un congé"
+    direction: DOWN
+    timeout: 30000
 - tapOn: "Demander un congé"
 - takeScreenshot: shots/07-leave-request
-- tapOn:
-    text: "Envoyer"
+- scrollUntilVisible:
+    element: "Envoyer"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Envoyer"
 - extendedWaitUntil:
     visible: "Demande envoyée"
     timeout: 10000
 - takeScreenshot: shots/08-leave-sent
+# Arabic: the app starts again, mirrored.
+- tapOn: "Profil"
+- takeScreenshot: shots/09-profile
+- tapOn: "العربية"
+- tapOn: "Confirmer"
+- extendedWaitUntil:
+    visible: ".*اسحب لتسجيل الخروج.*"
+    timeout: 60000
+- takeScreenshot: shots/10-clock-ar
+- tapOn: ".*التخطيط.*"
+- takeScreenshot: shots/11-planning-ar

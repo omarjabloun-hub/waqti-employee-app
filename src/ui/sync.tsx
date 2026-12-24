@@ -52,22 +52,23 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
       {box.storageProblem && <Notice tone="danger">{t(box.storageProblem === "corrupt" ? "storage_corrupt" : "storage_write")}</Notice>}
 
       {needsLogin ? (
-        <Notice tone="warning" title={t("relogin_title")} action={<Button label={t("relogin")} onPress={() => router.push("/connect?relogin=1")} style={{ marginTop: space.s }} />}>
+        <Notice tone="warning" title={t("relogin_title")} action={<Button icon="lock" label={t("relogin")} onPress={() => router.push("/connect?relogin=1")} style={{ marginTop: space.s }} />}>
           {box.unsent > 0 ? `${t("relogin_text")} (${box.unsent})` : t("relogin_text")}
         </Notice>
       ) : box.unsent > 0 ? (
         <Notice
           tone="info"
+          icon="phone"
           title={`${box.unsent} ${t("queued_n")}`}
-          action={<Button kind="ghost" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={() => void flush({ manual: true })} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />}
+          action={<Button kind="quiet" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={() => void flush({ manual: true })} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
         >
           {box.syncing && online ? t("syncing") : box.lastError && online ? t("sync_retry") : t("saved_offline")}
         </Notice>
       ) : always && !box.loaded ? (
-        <Txt v="small" tone="textMuted">{t("sync_loading")}</Txt>
+        <Txt v="small" tone="ink2">{t("sync_loading")}</Txt>
       ) : always && box.refused.length === 0 ? (
         <Row gap={space.s}>
-          <Icon name="check" size={18} color={c.success} />
+          <Icon name="check" size={20} color={c.green} />
           <Txt v="small" style={{ flex: 1 }}>{t("sync_all_sent")}</Txt>
         </Row>
       ) : null}
@@ -88,7 +89,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
             key={q.client_id}
             tone="warning"
             title={`${t(`dir_${q.direction}` as Key)} ${when(at, lang)} · ${t("held")}`}
-            action={<Button kind="ghost" label={t("remove")} onPress={() => void dismiss(q.client_id)} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />}
+            action={<Button kind="quiet" label={t("remove")} onPress={() => void dismiss(q.client_id)} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
           >
             {t("held_text")}
           </Notice>
@@ -103,7 +104,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
             key={q.client_id}
             tone="danger"
             title={`${t(`dir_${q.direction}` as Key)} ${when(at, lang)} · ${t("refused_title")}`}
-            action={<Button kind="ghost" label={t("remove")} onPress={() => void dismiss(q.client_id)} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />}
+            action={<Button kind="quiet" label={t("remove")} onPress={() => void dismiss(q.client_id)} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
           >
             {`${why} ${t("refused_help")}`}
           </Notice>
@@ -112,10 +113,10 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
 
       {skewMin > 0 && <Notice tone="warning">{`${t("clock_skew")} (${ltr(`${clock.offset_ms > 0 ? "+" : "−"}${skewMin} min`)})`}</Notice>}
 
-      {box.others > 0 && <Txt v="caption" tone="textMuted">{`${box.others} ${t("others_pending")}`}</Txt>}
+      {box.others > 0 && <Txt v="caption" tone="ink2">{`${box.others} ${t("others_pending")}`}</Txt>}
 
       {(always || box.unsent > 0 || needsLogin) && box.loaded && (
-        <Txt v="caption" tone="textMuted">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>
+        <Txt v="caption" tone="ink2">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>
       )}
     </View>
   );
@@ -124,13 +125,12 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
 /** Under a screen's title when its data could not be refreshed: how old the copy on the phone is. */
 export function DataAge({ at, error }: { at: number | null; error?: unknown }) {
   const { t, lang } = useLang();
-  const c = usePalette();
   const online = useOnline();
   if (!at || (online && !error)) return null;
   return (
     <Row gap={space.s}>
-      <Icon name="offline" size={16} color={c.textMuted} />
-      <Txt v="caption" tone="textMuted" style={{ flex: 1 }}>{`${t(online ? "data_old" : "data_from")} ${stamp(at, lang)}`}</Txt>
+      <Icon name="offline" size={18} />
+      <Txt v="caption" tone="ink2" style={{ flex: 1 }}>{`${t(online ? "data_old" : "data_from")} ${stamp(at, lang)}`}</Txt>
     </Row>
   );
 }

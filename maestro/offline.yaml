@@ -28,6 +28,7 @@ appId: tn.waqti.employee
 - scrollUntilVisible:
     element: "Enregistré sur le téléphone"
     direction: DOWN
+    centerElement: true
     timeout: 60000
 - takeScreenshot: shots/21-offline-pending
 # The app is killed. Nothing was sent: the punch must come back from the phone's storage.
@@ -40,13 +41,13 @@ appId: tn.waqti.employee
 - scrollUntilVisible:
     element: "Enregistré sur le téléphone"
     direction: DOWN
+    centerElement: true
     timeout: 60000
 - takeScreenshot: shots/22-offline-after-restart
 # The network is back: the punch goes by itself, once.
 - setAirplaneMode: disabled
-- scrollUntilVisible:
-    element: "Envoyé"
-    direction: DOWN
+- extendedWaitUntil:
+    visible: "Envoyé"
     timeout: 120000
 - assertNotVisible: "Enregistré sur le téléphone"
 - takeScreenshot: shots/23-offline-sent

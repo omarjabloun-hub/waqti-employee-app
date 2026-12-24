@@ -23,7 +23,7 @@ Chosen over Flutter (rewrite in Dart), Compose Multiplatform (young on iOS, no r
 - Identifiers: `tn.waqti.employee` on both stores. Android targetSdk 36 (Play requirement since 31 Aug 2026), minSdk 24. iOS 16.4+.
 
 ## Product scope v1.0 (PM)
-Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (notifications) and a profile button in the header.
+Four parts on one continuous page, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (notifications) and a profile button in the header.
 
 | In v1.0 | Out (later) |
 |---|---|
@@ -37,14 +37,17 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 
 **First launch:** "Se connecter à mon entreprise" or "Essayer la démo". The demo is a fake API inside the app (`src/api/demo.ts`) behind the same client, so every screen has one code path; nothing leaves the phone, and a "Mode démo" strip stays on screen. It also gives store reviewers something to try.
 
-## Look and feel (UI/UX)
-- Carbon g10 (light) / g100 (dark) tokens with Waqti cobalt `#1747c9` (dark: `#6f93f0`), IBM Plex Sans + IBM Plex Sans Arabic, tabular digits. Tokens in `src/ui/theme.ts`.
-- Dark mode follows the phone (night-shift workers clock in in the dark).
-- The hero is a 208 dp round "Pointer l'entrée" button; once in, two 56 dp buttons (Pause, Sortie in red); on break, "Reprendre". Every punch goes through a one-tap confirmation sheet that shows the time (no long-press: hard with gloves).
-- State never by colour alone: chips always carry an icon and a word ("En attente", "Envoyé", "Refusé").
-- Arabic: full RTL mirroring with start/end layout, times kept left-to-right, Tunisian month names (جانفي، فيفري، أفريل، جوان، جويلية، أوت…), "Aslema / عسلامة". Switching language restarts the app once (`reloadAppAsync`), as React Native requires for layout direction.
-- Tunisian touch kept light: star-tile motif on the welcome and empty states. Icon: the Waqti mark, white on cobalt; Android adaptive + monochrome icons.
-- Touch targets ≥ 48 dp (56 dp for primary actions), text scales with the phone setting (timer capped at 1.3×).
+## Look and feel
+The app uses Waqti's own design, the same as the web app and the site (since 2026-12-24, see the last entry of this file). Tokens in `src/ui/theme.ts`, parts in `src/ui/kit.tsx`.
+- White page, ink text, hairlines. One blue (`#1747c9`) for what you press, what you chose and people who are here. Amber waits for someone, red is missing or wrong, green is done: small areas only, and never the colour alone, always with an icon and a word.
+- A square is a time, a circle is a person. Square corners, 4 px between blocks, no shadow, no gradient, no coloured card edge.
+- Shifts: the later in the day, the darker the blue. Night is ink.
+- Type: Changa for titles, Cairo for text (both hold Latin and Arabic letters), "Waqti Heures" for hours (figures of one width). All bundled.
+- Icons: our own set (`src/ui/icon-paths.ts`), mirrored in Arabic where it points somewhere. No second set.
+- Titles say the news ("Vous travaillez demain de 22:00 à 06:00."), `src/i18n/news.ts`.
+- Dark mode follows the phone (night-shift workers clock in in the dark). "Reduce motion" is respected: nothing slides, the state changes at once.
+- Arabic: full RTL mirroring with start/end layout, times kept left-to-right, Tunisian month names (جانفي، فيفري، أفريل، جوان، جويلية، أوت…), Arabic plurals, "Aslema / عسلامة". Switching language restarts the app once (`reloadAppAsync`), as React Native requires for layout direction.
+- Touch targets ≥ 44 pt (64 for the slider), text scales with the phone setting (big hours capped at 1.25×).
 
 ## Security (Cyber Security engineer, OWASP MASVS 2.1 L1 + PRIVACY)
 - **Server address:** https only. Plain http is accepted only for private-network addresses (a test server on the office Wi-Fi) and only in "pilot" builds (`WAQTI_ALLOW_LAN_HTTP=1`, which the preview APK uses); version-tag builds are https only. URLs with credentials are refused. The host is shown before the sign-in form.
@@ -61,14 +64,16 @@ Four tabs, Pointer first: **Pointer · Planning · Heures · Congés**, a bell (
 
 ## Where the code is
 ```
-src/app/            screens (expo-router): welcome, connect, (tabs)/clock|planning|hours|leave, notifications, profile
+src/app/            routes (expo-router): welcome, connect, clock (the page), notifications, profile
+src/screens/        the four parts of the page: Clock, Planning, Hours, Leave
 src/api/            demo API, error messages
 src/auth/           server URL rules, sign-in adapters, secure storage
 src/offline/        server reachability, punch outbox, clock-screen timeline, server clock, uptime, storage rules, vault (encryption at rest)
 modules/waqti-clock local Expo module: uptime clock and boot id (Kotlin, Swift)
 src/state/          session + API client, cached resources
 src/i18n/           FR/AR strings, Tunisian dates
-src/ui/             tokens, components, icons, logo
+src/ui/             tokens, components, icons, logo, the page and its bar (Flow), the clock (TableClock), days and months
+assets/source/      drawings of the app icon and splash
 vendor/api-client/  typed client copied from workforce-management
 maestro/            end-to-end smoke test run on an Android emulator in CI
 plugins/            config plugin: Android release signing from CI secrets
@@ -79,3 +84,17 @@ plugins/            config plugin: Android release signing from CI secrets
 - Logo: the app now uses the same mark as the web app and site (three colleagues around a clock, `docs/brand/waqti-logo.svg` in workforce-management). Icons, adaptive icon and splash regenerated from it.
 - No coloured side edges on cards, notices or toasts. Tone is carried by the icon and a soft background only.
 - "Pointer l'entrée" round button replaced by one hero panel: live time (or worked time once in), status chip, today's shift, and a slide-to-confirm control ("Glisser pour pointer l'entrée"). Sliding past 80 % punches directly, so the confirmation sheet is no longer needed for the normal path; a tap or a screen-reader activation still opens the sheet. Mirrored in Arabic.
+
+## 2026-12-24 · Waqti's own design (confirmed by the product owner)
+
+The product owner confirmed a new design for the site, the web app and this app. It replaces the Carbon look and IBM Plex here.
+
+- **One continuous page.** Pointer, Planning, Heures and Congés follow each other. The bar at the bottom stays: its blue line follows the scroll, a tap goes to a part, Android's back button goes to the top first. The clock is drawn first and alone; the other parts come a moment later, so the punch is never slowed down.
+- **The logo is the clock.** Its hands show the time and the person at the top is you: a step away and amber before the entry and during a break, seated and blue at work, an empty place when the day is over. The person moves with your thumb on the slider.
+- **Slide to clock stays** as decided on 2026-12-20: past 80 % it punches, a tap or a screen reader opens the confirmation. The exit slider is ink instead of red: leaving work is not an error.
+- **Leave:** a month to touch the days in, with your own leave and how many colleagues are away. One square per day of leave earned.
+- **Mes heures:** each day is a band (planned, worked, breaks left out, the missing end in dashed red).
+- New app icon, adaptive icon, monochrome icon, splash and favicon from the new logo.
+- **Leave codes.** The request form assumed the code "CA" for the yearly leave, which only the demo knew. The server's codes are `annual`, `sick`, `family`, `maternity`, `recovery`, `unpaid` (`services/core-api/src/defaults.rs`), so a request sent without touching the type would have been refused. The form now takes "annual", or the company's first type. The demo uses the real codes.
+- The demo company is a general one ("Groupe Sahel", team "Vente"): Waqti is for any business.
+- `src/ui/mark.ts` is the same file as `packages/ui/src/mark.ts` in workforce-management; icons and tokens come from there too. Change them there first.

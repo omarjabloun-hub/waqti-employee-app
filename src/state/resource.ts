@@ -9,7 +9,7 @@ import { CACHE_PREFIX, readCached, writeCached } from "../offline/storage";
 
 type Entry = { data: unknown; at: number };
 const mem = new Map<string, Entry>();
-const subs = new Map<string, Set<() => void>>();
+const subs = new Map<string, Set<() => Promise<void>>>();
 const PREFIX = CACHE_PREFIX;
 
 // The copies kept on the phone belong to one account: another account never reads them.
@@ -35,7 +35,12 @@ export function clearCache(s?: string | null) {
 
 /** Reloads every resource whose key starts with one of the prefixes. */
 export function invalidate(...prefixes: string[]) {
-  for (const [k, set] of subs) if (prefixes.some((p) => k.startsWith(p))) set.forEach((f) => f());
+  for (const [k, set] of subs) if (prefixes.some((p) => k.startsWith(p))) set.forEach((f) => void f());
+}
+
+/** Reloads everything on screen; done when every answer (or failure) is in. */
+export async function reloadAll(): Promise<void> {
+  await Promise.all([...subs.values()].flatMap((set) => [...set].map((f) => f())));
 }
 
 export type Resource<T> = { data: T | undefined; error: unknown; loading: boolean; updatedAt: number | null; reload: () => Promise<void> };
@@ -77,7 +82,7 @@ export function useResource<T>(key: string, fn: () => Promise<T>): Resource<T> {
         .catch(() => undefined);
     void reload();
     const set = subs.get(key) ?? new Set();
-    const f = () => void reload();
+    const f = () => reload();
     set.add(f);
     subs.set(key, set);
     return () => {
