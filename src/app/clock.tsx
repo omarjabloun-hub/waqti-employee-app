@@ -3,6 +3,7 @@ import { Redirect, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useLang } from "../i18n/lang";
+import { fmt } from "../i18n/strings";
 import { useOnline } from "../offline/net";
 import { useOutbox } from "../offline/outbox";
 import ClockScreen from "../screens/Clock";
@@ -22,7 +23,7 @@ export default function Home() {
 }
 
 function Page({ demo }: { demo: boolean }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const router = useRouter();
   const needsLogin = useNeedsLogin();
   const online = useOnline();
@@ -44,7 +45,7 @@ function Page({ demo }: { demo: boolean }) {
       {demo && <Strip tone="info" icon="info" text={t("demo_banner")} />}
       {needsLogin && <Strip tone="warning" icon="lock" text={t("relogin_banner")} onPress={() => router.push("/connect?relogin=1")} />}
       {!online && <Strip tone="warning" icon="offline" text={t("offline_banner")} />}
-      {online && !needsLogin && waited && <Strip tone="warning" icon="sync" text={`${box.unsent} ${t("queued_n")}`} />}
+      {online && !needsLogin && waited && <Strip tone="warning" icon="sync" text={fmt.queued(box.unsent, lang)} />}
     </>
   );
 
@@ -64,7 +65,7 @@ function Page({ demo }: { demo: boolean }) {
         void reloadAll().finally(() => setRefreshing(false));
       }}
       parts={[
-        { id: "clock", icon: "in", label: t("tab_clock"), content: <ClockScreen /> },
+        { id: "clock", icon: "in", label: t("tab_clock"), content: <ClockScreen />, pieces: true },
         { id: "planning", icon: "planning", label: t("tab_plan"), content: <PlanningScreen /> },
         { id: "hours", icon: "history", label: t("tab_hours"), content: <HoursScreen /> },
         { id: "leave", icon: "leave", label: t("tab_leave"), content: <LeaveScreen /> },

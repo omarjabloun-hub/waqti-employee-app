@@ -17,3 +17,11 @@ it("formats durations", () => {
   expect(fmt.duration(125, "fr")).toBe("2 h 05");
   expect(fmt.duration(-5, "fr")).toBe("0 h 00");
 });
+
+it("counts the punches that wait on the phone", () => {
+  expect(fmt.queued(1, "fr")).toBe("1 pointage sur le téléphone, pas encore envoyé");
+  expect(fmt.queued(3, "fr")).toBe("3 pointages sur le téléphone, pas encore envoyés");
+  expect([1, 2, 3, 11].map((n) => fmt.queued(n, "ar").split(" على")[0])).toEqual(["تسجيل واحد", "تسجيلان", "3 تسجيلات", "11 تسجيلًا"]);
+  // No "(s)" anywhere: the sentence is written for the number.
+  for (const v of Object.values(strings)) expect(v.fr).not.toMatch(/\(s\)/);
+});

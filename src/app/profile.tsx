@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { useLang } from "../i18n/lang";
-import type { Lang } from "../i18n/strings";
+import { fmt, type Lang } from "../i18n/strings";
 import { simulateOffline, useSimulatedOffline } from "../offline/net";
 import { flush, useOutbox } from "../offline/outbox";
 import { invalidate, useResource } from "../state/resource";
@@ -78,7 +78,7 @@ export default function Profile() {
         <Button size="l" label={t("confirm")} onPress={() => pendingLang && void setLang(pendingLang)} />
       </Sheet>
       <Sheet open={confirmOut} onClose={() => setConfirmOut(false)} title={t("sign_out")} icon="out">
-        <Notice tone="warning" title={`${box.unsent} ${t("queued_n")}`}>{t("sign_out_queued")}</Notice>
+        <Notice tone="warning" title={fmt.queued(box.unsent, lang)}>{t("sign_out_queued")}</Notice>
         <View style={{ gap: space.s }}>
           <Button size="l" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={syncNow} />
           <Button kind="stop" label={t("sign_out_anyway")} onPress={() => void doSignOut()} />

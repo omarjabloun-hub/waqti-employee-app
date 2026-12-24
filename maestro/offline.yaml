@@ -44,7 +44,8 @@ appId: tn.waqti.employee
     centerElement: true
     timeout: 60000
 - takeScreenshot: shots/22-offline-after-restart
-# The network is back: the punch goes by itself, once.
+# The network is back: the punch goes by itself, once. The notices above it leave,
+# and the page keeps the line in view: no scroll before "Envoyé".
 - setAirplaneMode: disabled
 - extendedWaitUntil:
     visible: "Envoyé"

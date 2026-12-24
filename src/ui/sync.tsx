@@ -59,7 +59,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
         <Notice
           tone="info"
           icon="phone"
-          title={`${box.unsent} ${t("queued_n")}`}
+          title={fmt.queued(box.unsent, lang)}
           action={<Button kind="quiet" icon="sync" label={t("sync_now")} busy={box.syncing} onPress={() => void flush({ manual: true })} size="s" style={{ alignSelf: "flex-start", marginStart: -8 }} />}
         >
           {box.syncing && online ? t("syncing") : box.lastError && online ? t("sync_retry") : t("saved_offline")}
@@ -113,7 +113,7 @@ export function SyncPanel({ always = false }: { always?: boolean }) {
 
       {skewMin > 0 && <Notice tone="warning">{`${t("clock_skew")} (${ltr(`${clock.offset_ms > 0 ? "+" : "−"}${skewMin} min`)})`}</Notice>}
 
-      {box.others > 0 && <Txt v="caption" tone="ink2">{`${box.others} ${t("others_pending")}`}</Txt>}
+      {box.others > 0 && <Txt v="caption" tone="ink2">{fmt.othersQueued(box.others, lang)}</Txt>}
 
       {(always || box.unsent > 0 || needsLogin) && box.loaded && (
         <Txt v="caption" tone="ink2">{clock.last_contact ? `${t("sync_last")} ${stamp(clock.last_contact, lang)}` : t("sync_never")}</Txt>

@@ -18,6 +18,7 @@ import { uptimeNow } from "../offline/uptime";
 import { useResource } from "../state/resource";
 import { useApi, useSession } from "../state/session";
 import { Icon, type IconName } from "../ui/icons";
+import { Piece } from "../ui/Flow";
 import { SlideToConfirm } from "../ui/SlideToConfirm";
 import { TableClock, type Seat } from "../ui/TableClock";
 import { Block, Button, Group, Line, Notice, Num, Row, Sheet, Skeleton, Tag, Txt, ltr, shiftKind, useToast, type Tone } from "../ui/kit";
@@ -158,85 +159,91 @@ export default function ClockScreen() {
   // The slider stays above the fold on small phones: the clock gives way first.
   const dial = Math.round(Math.min(196, Math.max(104, Math.min(width * 0.5, height * 0.23 - (height < 700 ? 24 : 0)))));
 
+  // Two pieces: the notices of the first one come and go with the network, today's punches stay in place below.
   return (
     <>
-      <View style={{ alignItems: "center", gap: height < 700 ? space.m : space.l }}>
-        <View style={{ alignItems: "center", gap: 2 }}>
-          <Txt v="h1" center accessibilityRole="header">{`${t("hello")} ${first}`}</Txt>
-          <Txt v="small" tone="ink2" center>{fmt.longDate(today, lang)}</Txt>
-        </View>
+      <Piece n={0} style={{ paddingBottom: 0 }}>
+        <View style={{ alignItems: "center", gap: height < 700 ? space.m : space.l }}>
+          <View style={{ alignItems: "center", gap: 2 }}>
+            <Txt v="h1" center accessibilityRole="header">{`${t("hello")} ${first}`}</Txt>
+            <Txt v="small" tone="ink2" center>{fmt.longDate(today, lang)}</Txt>
+          </View>
 
-        <TableClock minute={now.minute} seat={devicesOnly && !hasIn ? "ready" : seat} slide={slide} size={dial} />
+          <TableClock minute={now.minute} seat={devicesOnly && !hasIn ? "ready" : seat} slide={slide} size={dial} />
 
-        <View style={{ alignItems: "center", gap: 6 }} accessibilityLiveRegion="polite">
-          <Num size={height < 700 ? 52 : 60} fit>{seat === "ready" ? ltr(hhmm(now.minute)) : fmt.duration(worked, lang)}</Num>
-          <Row gap={7} style={{ justifyContent: "center", flexWrap: "wrap" }}>
-            {seat === "in" && <Icon name="check" size={18} />}
-            {seat === "break" && <Icon name="pause" size={18} />}
-            <Txt tone="ink2" center>
-              {seat === "ready" ? t("now_label") : seat === "done" ? `${t("worked_today")} · ${t("day_done")}` : `${t("worked_today")} · ${t(seat === "in" ? "state_in" : "state_break")} ${since}`}
-            </Txt>
-          </Row>
-        </View>
-
-        <View style={{ alignSelf: "stretch", gap: space.s }}>
-          {shifts.data === undefined ? (
-            <Skeleton h={48} />
-          ) : shift ? (
-            <Block
-              kind={shiftKind(shift.start_min)}
-              title={ltr(`${hhmm(shift.start_min)}–${hhmm(shift.end_min)}`)}
-              sub={[shift.end_min > 1440 ? t("ends_next_day") : null, shift.break_min > 0 ? `${t("break_min")} ${fmt.minutes(shift.break_min, lang)}` : null].filter(Boolean).join(" · ")}
-              end={t("today_shift")}
-            />
-          ) : (
-            <Block kind="rest" title={t("no_shift")} />
-          )}
-
-          {devicesOnly ? (
-            <Notice tone="info" icon="kiosk">{t("devices_only")}</Notice>
-          ) : loading ? (
-            <Skeleton h={64} />
-          ) : state === "out" ? (
-            <SlideToConfirm key="in" label={t("slide_in")} icon="in" value={slide} busy={busy} onConfirm={() => void punch("in")} onTap={() => setConfirm("in")} />
-          ) : state === "in" ? (
-            <>
-              <SlideToConfirm key="out" label={t("slide_out")} icon="out" tone="night" value={slide} busy={busy} onConfirm={() => void punch("out")} onTap={() => setConfirm("out")} />
-              <Button kind="frame" icon="pause" label={t("break_start")} onPress={() => setConfirm("break_start")} disabled={busy} />
-            </>
-          ) : (
-            <SlideToConfirm key="resume" label={t("slide_resume")} icon="resume" value={slide} busy={busy} onConfirm={() => void punch("break_end")} onTap={() => setConfirm("break_end")} />
-          )}
-          {!devicesOnly && <GeoLine geo={geo} />}
-        </View>
-      </View>
-
-      <DataAge at={week.updatedAt} error={week.error} />
-      <SyncPanel />
-      {geo && geo !== "locating" && geo.status === "denied" && Platform.OS !== "web" && box.refused.some((q) => q.refusal?.code === "position_required") && (
-        <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
-          <Txt v="small" w="bold" tone="blueText">{t("geo_settings")}</Txt>
-        </Pressable>
-      )}
-
-      <Group title={t("today_punches")}>
-        {loading ? (
-          <Skeleton h={56} />
-        ) : shown.length === 0 ? (
-          <Line first>
-            <Row gap={12}>
-              <Icon name="history" size={20} />
-              <Txt v="small" tone="ink2" style={{ flex: 1 }}>{t("no_punch")}</Txt>
+          <View style={{ alignItems: "center", gap: 6 }} accessibilityLiveRegion="polite">
+            <Num size={height < 700 ? 52 : 60} fit>{seat === "ready" ? ltr(hhmm(now.minute)) : fmt.duration(worked, lang)}</Num>
+            <Row gap={7} style={{ justifyContent: "center", flexWrap: "wrap" }}>
+              {seat === "in" && <Icon name="check" size={18} />}
+              {seat === "break" && <Icon name="pause" size={18} />}
+              <Txt tone="ink2" center>
+                {seat === "ready" ? t("now_label") : seat === "done" ? `${t("worked_today")} · ${t("day_done")}` : `${t("worked_today")} · ${t(seat === "in" ? "state_in" : "state_break")} ${since}`}
+              </Txt>
             </Row>
-          </Line>
-        ) : (
-          shown.map((e, i) => <PunchLine key={e.key} e={e} first={i === 0} />)
+          </View>
+
+          <View style={{ alignSelf: "stretch", gap: space.s }}>
+            {shifts.data === undefined ? (
+              <Skeleton h={48} />
+            ) : shift ? (
+              <Block
+                kind={shiftKind(shift.start_min)}
+                title={ltr(`${hhmm(shift.start_min)}–${hhmm(shift.end_min)}`)}
+                sub={[shift.end_min > 1440 ? t("ends_next_day") : null, shift.break_min > 0 ? `${t("break_min")} ${fmt.minutes(shift.break_min, lang)}` : null].filter(Boolean).join(" · ")}
+                end={t("today_shift")}
+              />
+            ) : (
+              <Block kind="rest" title={t("no_shift")} />
+            )}
+
+            {devicesOnly ? (
+              <Notice tone="info" icon="kiosk">{t("devices_only")}</Notice>
+            ) : loading ? (
+              <Skeleton h={64} />
+            ) : state === "out" ? (
+              <SlideToConfirm key="in" label={t("slide_in")} icon="in" value={slide} busy={busy} onConfirm={() => void punch("in")} onTap={() => setConfirm("in")} />
+            ) : state === "in" ? (
+              <>
+                <SlideToConfirm key="out" label={t("slide_out")} icon="out" tone="night" value={slide} busy={busy} onConfirm={() => void punch("out")} onTap={() => setConfirm("out")} />
+                <Button kind="frame" icon="pause" label={t("break_start")} onPress={() => setConfirm("break_start")} disabled={busy} />
+              </>
+            ) : (
+              <SlideToConfirm key="resume" label={t("slide_resume")} icon="resume" value={slide} busy={busy} onConfirm={() => void punch("break_end")} onTap={() => setConfirm("break_end")} />
+            )}
+            {!devicesOnly && <GeoLine geo={geo} />}
+          </View>
+        </View>
+
+        <DataAge at={week.updatedAt} error={week.error} />
+        <SyncPanel />
+        {geo && geo !== "locating" && geo.status === "denied" && Platform.OS !== "web" && box.refused.some((q) => q.refusal?.code === "position_required") && (
+          <Pressable onPress={() => void Linking.openSettings()} accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
+            <Txt v="small" w="bold" tone="blueText">{t("geo_settings")}</Txt>
+          </Pressable>
         )}
-        <Row gap={8} style={{ paddingTop: 10, alignItems: "flex-start" }}>
-          <Icon name="place" size={16} />
-          <Txt v="caption" tone="ink2" style={{ flex: 1 }}>{t("geo_note")}</Txt>
-        </Row>
-      </Group>
+
+      </Piece>
+
+      <Piece n={1} style={{ paddingTop: space.xl }}>
+        <Group title={t("today_punches")}>
+          {loading ? (
+            <Skeleton h={56} />
+          ) : shown.length === 0 ? (
+            <Line first>
+              <Row gap={12}>
+                <Icon name="history" size={20} />
+                <Txt v="small" tone="ink2" style={{ flex: 1 }}>{t("no_punch")}</Txt>
+              </Row>
+            </Line>
+          ) : (
+            shown.map((e, i) => <PunchLine key={e.key} e={e} first={i === 0} />)
+          )}
+          <Row gap={8} style={{ paddingTop: 10, alignItems: "flex-start" }}>
+            <Icon name="place" size={16} />
+            <Txt v="caption" tone="ink2" style={{ flex: 1 }}>{t("geo_note")}</Txt>
+          </Row>
+        </Group>
+      </Piece>
 
       <Sheet open={confirm !== null} onClose={() => !busy && setConfirm(null)} icon={confirm ? DIR_ICON[confirm] : undefined} title={confirm ? t(`confirm_${confirm}` as Key) + " " + ltr(hhmm(now.minute)) : ""}>
         {me?.tenant?.name ? <Txt tone="ink2">{me.tenant.name}</Txt> : null}

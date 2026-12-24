@@ -1,5 +1,6 @@
 /*
-  The same file as workforce-management packages/ui/src/mark.ts: keep the two in step.
+  This file is the same in workforce-management (packages/ui/src/mark.ts) and in
+  waqti-employee-app (src/ui/mark.ts): keep the two in step.
 
   Geometry of the Waqti mark: three people around a table that is a clock.
   The hands and the space around each person are real cut-outs, so the mark

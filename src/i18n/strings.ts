@@ -113,7 +113,6 @@ const S = {
   dir_break_start: { fr: "Début pause", ar: "بداية استراحة" },
   dir_break_end: { fr: "Fin pause", ar: "نهاية استراحة" },
   offline_banner: { fr: "Serveur injoignable. Vos pointages sont enregistrés sur le téléphone et envoyés plus tard.", ar: "تعذّر الوصول إلى الخادم. تُحفظ تسجيلاتك على الهاتف وتُرسل لاحقًا." },
-  queued_n: { fr: "pointage(s) sur le téléphone, pas encore envoyé(s)", ar: "تسجيل(ات) على الهاتف لم تُرسل بعد" },
 
   // Sync
   sync_title: { fr: "Synchronisation", ar: "المزامنة" },
@@ -135,11 +134,10 @@ const S = {
   storage_corrupt: { fr: "Des pointages en attente n'ont pas pu être relus. Une copie est gardée sur le téléphone : prévenez votre service RH.", ar: "تعذّرت قراءة تسجيلات في الانتظار. توجد نسخة محفوظة على الهاتف: أعلم الموارد البشرية." },
   storage_write: { fr: "Le téléphone n'arrive pas à enregistrer (stockage plein ?). Gardez l'application ouverte jusqu'à l'envoi de vos pointages.", ar: "الهاتف لا يستطيع الحفظ (التخزين ممتلئ؟). أبقِ التطبيق مفتوحًا حتى تُرسل تسجيلاتك." },
   clock_skew: { fr: "L'heure de ce téléphone est décalée. Le serveur corrigera l'heure de vos pointages ; réglez l'heure du téléphone sur « automatique ».", ar: "ساعة هذا الهاتف غير مضبوطة. سيصحّح الخادم توقيت تسجيلاتك؛ اضبط ساعة الهاتف على «تلقائي»." },
-  others_pending: { fr: "pointage(s) d'un autre compte sont gardés sur ce téléphone. Ils partiront quand ce compte se reconnectera.", ar: "تسجيل(ات) لحساب آخر محفوظة على هذا الهاتف. ستُرسل عند دخول ذلك الحساب من جديد." },
   offline_needed: { fr: "Cette demande a besoin du réseau. Elle n'est pas envoyée ; réessayez dès le retour de la connexion.", ar: "هذا الطلب يحتاج إلى الشبكة. لم يُرسل؛ أعد المحاولة عند عودة الاتصال." },
   maybe_sent: { fr: "Le serveur n'a pas répondu. Vérifiez la liste avant de renvoyer : la demande est peut-être déjà partie.", ar: "لم يستجب الخادم. تحقّق من القائمة قبل إعادة الإرسال: ربما أُرسل الطلب." },
-  data_from: { fr: "Hors connexion · données du", ar: "بدون اتصال · بيانات" },
-  data_old: { fr: "Serveur injoignable · données du", ar: "تعذّر الوصول إلى الخادم · بيانات" },
+  data_from: { fr: "Hors connexion · dernière mise à jour :", ar: "بدون اتصال · آخر تحديث:" },
+  data_old: { fr: "Serveur injoignable · dernière mise à jour :", ar: "تعذّر الوصول إلى الخادم · آخر تحديث:" },
   simulate_offline: { fr: "Simuler une coupure réseau", ar: "محاكاة انقطاع الشبكة" },
   simulate_offline_sub: { fr: "Démo : pointez sans connexion, puis rétablissez-la.", ar: "تجربة: سجّل بدون اتصال ثم أعد الاتصال." },
   demo_banner: { fr: "Mode démo · données d'exemple", ar: "وضع تجريبي · بيانات للتجربة" },
@@ -286,6 +284,8 @@ export function arForm(n: number): "one" | "two" | "few" | "many" {
   return r >= 3 && r <= 10 ? "few" : "many";
 }
 
+const punchesAr = (n: number) => ({ one: "تسجيل واحد", two: "تسجيلان", few: `${n} تسجيلات`, many: `${n} تسجيلًا` })[arForm(n)];
+
 export const fmt = {
   weekday: (d: string, lang: Lang) => WEEKDAYS[lang][dow(d)],
   weekdayShort: (d: string, lang: Lang) => WEEKDAYS_SHORT[lang][dow(d)],
@@ -327,4 +327,16 @@ export const fmt = {
     if (!Number.isInteger(n)) return `${fmt.count(n, lang)} يوم`;
     return { one: "يوم واحد", two: "يومان", few: `${n} أيام`, many: `${n} يومًا` }[arForm(n)];
   },
+  /** Punches that wait on the phone. */
+  queued: (n: number, lang: Lang) =>
+    lang === "fr"
+      ? n === 1 ? "1 pointage sur le téléphone, pas encore envoyé" : `${n} pointages sur le téléphone, pas encore envoyés`
+      : `${punchesAr(n)} على الهاتف في انتظار الإرسال`,
+  /** The same, for someone else who signed in on this phone. */
+  othersQueued: (n: number, lang: Lang) =>
+    lang === "fr"
+      ? n === 1
+        ? "1 pointage d'un autre compte est gardé sur ce téléphone. Il partira quand ce compte se reconnectera."
+        : `${n} pointages d'un autre compte sont gardés sur ce téléphone. Ils partiront quand ce compte se reconnectera.`
+      : `على هذا الهاتف ${punchesAr(n)} لحساب آخر. يكون الإرسال عند دخول ذلك الحساب من جديد.`,
 };
