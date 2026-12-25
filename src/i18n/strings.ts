@@ -8,7 +8,9 @@ const S = {
 
   // Welcome / sign-in
   welcome_title: { fr: "Aslema !", ar: "عسلامة!" },
-  welcome_sub: { fr: "Pointez, consultez votre planning et demandez vos congés.", ar: "سجّل حضورك، اطّلع على تخطيطك واطلب إجازاتك." },
+  welcome_clock: { fr: "Pointez en glissant le doigt", ar: "سجّل حضورك بحركة إصبع" },
+  welcome_plan: { fr: "Voyez votre planning", ar: "اطّلع على تخطيطك" },
+  welcome_leave: { fr: "Demandez vos congés", ar: "اطلب إجازاتك" },
   try_demo: { fr: "Essayer la démo", ar: "جرّب النسخة التجريبية" },
   try_demo_sub: { fr: "Données d'exemple, rien ne quitte le téléphone.", ar: "بيانات تجريبية، لا شيء يغادر الهاتف." },
   connect_company: { fr: "Se connecter", ar: "تسجيل الدخول" },
@@ -47,9 +49,7 @@ const S = {
   slide_in: { fr: "Glisser pour pointer l'entrée", ar: "اسحب لتسجيل الدخول" },
   slide_out: { fr: "Glisser pour pointer la sortie", ar: "اسحب لتسجيل الخروج" },
   slide_resume: { fr: "Glisser pour reprendre", ar: "اسحب لاستئناف العمل" },
-  chip_out: { fr: "Pas pointé", ar: "لم تسجّل" },
-  chip_in: { fr: "Au travail", ar: "في العمل" },
-  chip_break: { fr: "En pause", ar: "في استراحة" },
+  day_done: { fr: "Votre journée est terminée", ar: "انتهى يوم عملك" },
   now_label: { fr: "Heure actuelle", ar: "الساعة الآن" },
   state_out: { fr: "Vous n'avez pas pointé", ar: "لم تسجّل بعد" },
   state_in: { fr: "Au travail depuis", ar: "في العمل منذ" },
@@ -113,7 +113,6 @@ const S = {
   dir_break_start: { fr: "Début pause", ar: "بداية استراحة" },
   dir_break_end: { fr: "Fin pause", ar: "نهاية استراحة" },
   offline_banner: { fr: "Serveur injoignable. Vos pointages sont enregistrés sur le téléphone et envoyés plus tard.", ar: "تعذّر الوصول إلى الخادم. تُحفظ تسجيلاتك على الهاتف وتُرسل لاحقًا." },
-  queued_n: { fr: "pointage(s) sur le téléphone, pas encore envoyé(s)", ar: "تسجيل(ات) على الهاتف لم تُرسل بعد" },
 
   // Sync
   sync_title: { fr: "Synchronisation", ar: "المزامنة" },
@@ -135,11 +134,10 @@ const S = {
   storage_corrupt: { fr: "Des pointages en attente n'ont pas pu être relus. Une copie est gardée sur le téléphone : prévenez votre service RH.", ar: "تعذّرت قراءة تسجيلات في الانتظار. توجد نسخة محفوظة على الهاتف: أعلم الموارد البشرية." },
   storage_write: { fr: "Le téléphone n'arrive pas à enregistrer (stockage plein ?). Gardez l'application ouverte jusqu'à l'envoi de vos pointages.", ar: "الهاتف لا يستطيع الحفظ (التخزين ممتلئ؟). أبقِ التطبيق مفتوحًا حتى تُرسل تسجيلاتك." },
   clock_skew: { fr: "L'heure de ce téléphone est décalée. Le serveur corrigera l'heure de vos pointages ; réglez l'heure du téléphone sur « automatique ».", ar: "ساعة هذا الهاتف غير مضبوطة. سيصحّح الخادم توقيت تسجيلاتك؛ اضبط ساعة الهاتف على «تلقائي»." },
-  others_pending: { fr: "pointage(s) d'un autre compte sont gardés sur ce téléphone. Ils partiront quand ce compte se reconnectera.", ar: "تسجيل(ات) لحساب آخر محفوظة على هذا الهاتف. ستُرسل عند دخول ذلك الحساب من جديد." },
   offline_needed: { fr: "Cette demande a besoin du réseau. Elle n'est pas envoyée ; réessayez dès le retour de la connexion.", ar: "هذا الطلب يحتاج إلى الشبكة. لم يُرسل؛ أعد المحاولة عند عودة الاتصال." },
   maybe_sent: { fr: "Le serveur n'a pas répondu. Vérifiez la liste avant de renvoyer : la demande est peut-être déjà partie.", ar: "لم يستجب الخادم. تحقّق من القائمة قبل إعادة الإرسال: ربما أُرسل الطلب." },
-  data_from: { fr: "Hors connexion · données du", ar: "بدون اتصال · بيانات" },
-  data_old: { fr: "Serveur injoignable · données du", ar: "تعذّر الوصول إلى الخادم · بيانات" },
+  data_from: { fr: "Hors connexion · dernière mise à jour :", ar: "بدون اتصال · آخر تحديث:" },
+  data_old: { fr: "Serveur injoignable · dernière mise à jour :", ar: "تعذّر الوصول إلى الخادم · آخر تحديث:" },
   simulate_offline: { fr: "Simuler une coupure réseau", ar: "محاكاة انقطاع الشبكة" },
   simulate_offline_sub: { fr: "Démo : pointez sans connexion, puis rétablissez-la.", ar: "تجربة: سجّل بدون اتصال ثم أعد الاتصال." },
   demo_banner: { fr: "Mode démo · données d'exemple", ar: "وضع تجريبي · بيانات للتجربة" },
@@ -151,20 +149,24 @@ const S = {
   prev_week: { fr: "Semaine précédente", ar: "الأسبوع الماضي" },
   week_of: { fr: "Semaine du", ar: "أسبوع" },
   break_min: { fr: "pause", ar: "استراحة" },
-  next_day: { fr: "lendemain", ar: "اليوم الموالي" },
+  ends_next_day: { fr: "Finit le lendemain", ar: "تنتهي في اليوم الموالي" },
   not_published: { fr: "Le planning de cette semaine n'est pas encore publié.", ar: "لم يُنشر تخطيط هذا الأسبوع بعد." },
   on_leave: { fr: "Congé", ar: "إجازة" },
   holiday: { fr: "Jour férié", ar: "عطلة رسمية" },
   today: { fr: "Aujourd'hui", ar: "اليوم" },
   total_planned: { fr: "Prévu", ar: "مبرمج" },
+  kind_morning: { fr: "Matin", ar: "صباح" },
+  kind_midday: { fr: "Journée", ar: "نهار" },
+  kind_evening: { fr: "Soir", ar: "مساء" },
+  kind_night: { fr: "Nuit", ar: "ليل" },
 
   // Hours
   hours_title: { fr: "Mes heures", ar: "ساعاتي" },
   worked: { fr: "Travaillé", ar: "عمل" },
   overtime: { fr: "Heures sup.", ar: "ساعات إضافية" },
   late: { fr: "Retards", ar: "تأخيرات" },
+  late_one: { fr: "Retard de", ar: "تأخير" },
   night: { fr: "Nuit", ar: "ليل" },
-  to_fix: { fr: "À corriger", ar: "للتصحيح" },
   missing_punch: { fr: "Pointage manquant", ar: "تسجيل ناقص" },
   report_missing: { fr: "Signaler un oubli", ar: "أبلغ عن نسيان" },
   week_approved: { fr: "Semaine validée par votre responsable", ar: "صادق مسؤولك على هذا الأسبوع" },
@@ -187,7 +189,6 @@ const S = {
 
   // Leave
   leave_title: { fr: "Mes congés", ar: "إجازاتي" },
-  balance: { fr: "Solde", ar: "الرصيد" },
   days: { fr: "jours", ar: "أيام" },
   day: { fr: "jour", ar: "يوم" },
   request_leave: { fr: "Demander un congé", ar: "اطلب إجازة" },
@@ -205,6 +206,14 @@ const S = {
   insufficient_balance: { fr: "Solde insuffisant pour cette demande.", ar: "الرصيد غير كافٍ لهذا الطلب." },
   pending_days: { fr: "en attente", ar: "قيد الانتظار" },
   team_off: { fr: "Collègues absents", ar: "زملاء غائبون" },
+  days_left: { fr: "jours restants", ar: "يوم متبقٍ" },
+  pick_days: { fr: "Touchez les jours que vous voulez prendre.", ar: "المس الأيام التي تريدها." },
+  request_days: { fr: "Demander ces jours", ar: "اطلب هذه الأيام" },
+  month_prev: { fr: "Mois précédent", ar: "الشهر السابق" },
+  month_next: { fr: "Mois suivant", ar: "الشهر التالي" },
+  day_before: { fr: "Un jour plus tôt", ar: "يوم قبل" },
+  day_after: { fr: "Un jour plus tard", ar: "يوم بعد" },
+  colleague_off: { fr: "Collègue absent", ar: "زميل غائب" },
 
   // Notifications / profile
   notifications: { fr: "Notifications", ar: "الإشعارات" },
@@ -218,6 +227,7 @@ const S = {
   n_shifts_published: { fr: "Nouveau planning publié", ar: "نُشر تخطيط جديد" },
   n_open_shift: { fr: "Un poste est à pourvoir", ar: "مناوبة متاحة" },
   n_doc_shared: { fr: "Nouveau document", ar: "وثيقة جديدة" },
+  unread: { fr: "Non lu", ar: "غير مقروء" },
   n_other: { fr: "Nouvelle information", ar: "معلومة جديدة" },
   profile: { fr: "Profil", ar: "الملف الشخصي" },
   language: { fr: "Langue", ar: "اللغة" },
@@ -265,6 +275,17 @@ const WEEKDAYS_SHORT = {
 const parse = (d: string) => new Date(`${d}T12:00:00Z`);
 const dow = (d: string) => (parse(d).getUTCDay() + 6) % 7;
 
+/** Arabic has its own words for one, two, three to ten, and more. Hermes has no
+    Intl.PluralRules on iOS, so the rule is written here. */
+export function arForm(n: number): "one" | "two" | "few" | "many" {
+  if (n === 1) return "one";
+  if (n === 2) return "two";
+  const r = n % 100;
+  return r >= 3 && r <= 10 ? "few" : "many";
+}
+
+const punchesAr = (n: number) => ({ one: "تسجيل واحد", two: "تسجيلان", few: `${n} تسجيلات`, many: `${n} تسجيلًا` })[arForm(n)];
+
 export const fmt = {
   weekday: (d: string, lang: Lang) => WEEKDAYS[lang][dow(d)],
   weekdayShort: (d: string, lang: Lang) => WEEKDAYS_SHORT[lang][dow(d)],
@@ -278,6 +299,10 @@ export const fmt = {
     const x = parse(d);
     return `${x.getUTCDate()} ${(lang === "fr" ? MONTHS_SHORT_FR : MONTHS.ar)[x.getUTCMonth()]}`;
   },
+  /** "janvier 2027" / "جانفي 2027" */
+  month: (d: string, lang: Lang) => `${MONTHS[lang][parse(d).getUTCMonth()]} ${d.slice(0, 4)}`,
+  /** The head of a calendar's column: "L", "M"... / "إث", "ثل"... */
+  weekdayLetter: (d: string, lang: Lang) => (lang === "ar" ? ["إث", "ثل", "أر", "خم", "جم", "سب", "أح"][dow(d)] : WEEKDAYS.fr[dow(d)][0].toUpperCase()),
   /** 125 → "2 h 05" / "2 س 05 د" */
   duration: (min: number, lang: Lang) => {
     const m = Math.max(0, Math.round(min));
@@ -295,8 +320,23 @@ export const fmt = {
     return lang === "ar" ? `${h}:${r} س` : `${h} h ${r}`;
   },
   minutes: (n: number, lang: Lang) => `${Math.round(n)} ${lang === "ar" ? "دق" : "min"}`,
+  /** 16.5 → "16,5" / "16.5" */
+  count: (n: number, lang: Lang) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", lang === "fr" ? "," : ".")),
   days: (n: number, lang: Lang) => {
-    const v = Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", lang === "fr" ? "," : ".");
-    return `${v} ${lang === "ar" ? "يوم" : Math.abs(n) <= 1 ? "jour" : "jours"}`;
+    if (lang === "fr") return `${fmt.count(n, lang)} ${Math.abs(n) < 2 ? "jour" : "jours"}`;
+    if (!Number.isInteger(n)) return `${fmt.count(n, lang)} يوم`;
+    return { one: "يوم واحد", two: "يومان", few: `${n} أيام`, many: `${n} يومًا` }[arForm(n)];
   },
+  /** Punches that wait on the phone. */
+  queued: (n: number, lang: Lang) =>
+    lang === "fr"
+      ? n === 1 ? "1 pointage sur le téléphone, pas encore envoyé" : `${n} pointages sur le téléphone, pas encore envoyés`
+      : `${punchesAr(n)} على الهاتف في انتظار الإرسال`,
+  /** The same, for someone else who signed in on this phone. */
+  othersQueued: (n: number, lang: Lang) =>
+    lang === "fr"
+      ? n === 1
+        ? "1 pointage d'un autre compte est gardé sur ce téléphone. Il partira quand ce compte se reconnectera."
+        : `${n} pointages d'un autre compte sont gardés sur ce téléphone. Ils partiront quand ce compte se reconnectera.`
+      : `على هذا الهاتف ${punchesAr(n)} لحساب آخر. يكون الإرسال عند دخول ذلك الحساب من جديد.`,
 };

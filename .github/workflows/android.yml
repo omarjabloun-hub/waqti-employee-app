@@ -144,12 +144,7 @@ jobs:
             adb shell am start -n tn.waqti.employee/.MainActivity; sleep 30
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | sed 's/></>\n</g' | grep -oE 'text="[^"]*"|content-desc="[^"]*"' | head -60
             adb exec-out screencap -p > shots/00-cold-start.png
-            ok=0; maestro test maestro/smoke.yaml --test-output-dir=maestro-out || ok=1
-            maestro test maestro/offline.yaml --test-output-dir=maestro-out || ok=1
-            adb shell cmd connectivity airplane-mode disable || true
-            adb logcat -d | grep -E "ReactNativeJS|AndroidRuntime" | tail -80
-            bash scripts/print-shots.sh shots
-            exit $ok
+            bash scripts/emulator-tests.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: emulator-screenshots, path: "shots/\nmaestro-out/", retention-days: 30 }

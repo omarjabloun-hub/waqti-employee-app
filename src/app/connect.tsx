@@ -6,8 +6,7 @@ import { DEFAULT_SERVER, normalizeServerUrl, probeServer, devSignIn, betterAuthS
 import { useLang } from "../i18n/lang";
 import { useOutbox } from "../offline/outbox";
 import { useSession } from "../state/session";
-import { Button, Card, Chip, Field, Notice, Row, Screen, Txt } from "../ui/kit";
-import { space } from "../ui/theme";
+import { Button, Field, Notice, Screen, Txt, ltr } from "../ui/kit";
 
 export default function Connect() {
   const { t } = useLang();
@@ -64,11 +63,12 @@ export default function Connect() {
   }
 
   return (
-    <Screen title={server ? t("signin_title") : t("server_title")} back>
+    <Screen title={server ? t("signin_title") : t("server_title")}>
       {!server ? (
         <>
-          <Txt tone="textMuted">{t("server_help")}</Txt>
+          <Txt tone="ink2">{t("server_help")}</Txt>
           <Field
+            icon="server"
             label={t("server_label")}
             value={url}
             onChangeText={setUrl}
@@ -79,30 +79,26 @@ export default function Connect() {
             onSubmitEditing={() => void check()}
           />
           {err && <Notice tone="danger">{err}</Notice>}
-          <Button size="l" label={t("server_check")} busy={busy} onPress={() => void check()} />
+          <Button size="l" icon="search" label={t("server_check")} busy={busy} onPress={() => void check()} />
         </>
       ) : (
         <>
           {!isCloud && (
-            <Card>
-              <Row gap={space.s}>
-                <Chip tone={server.insecure ? "warning" : "success"} icon={server.insecure ? "alert" : "shield"} label={t("server_found")} />
-              </Row>
-              <Txt v="title" w="semibold">{server.host}</Txt>
-              {server.provider === "dev" && <Txt v="small" tone="textMuted">{t("dev_signin_note")}</Txt>}
-            </Card>
+            <Notice tone={server.insecure ? "warning" : "success"} icon={server.insecure ? "alert" : "security"} title={ltr(server.host)}>
+              {server.provider === "dev" ? `${t("server_found")}. ${t("dev_signin_note")}` : t("server_found")}
+            </Notice>
           )}
-          {again && box.unsent > 0 && <Notice tone="info">{`${t("relogin_same")} (${box.unsent})`}</Notice>}
-          <Field label={t("email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
+          {again && box.unsent > 0 && <Notice tone="info" icon="phone">{`${t("relogin_same")} (${box.unsent})`}</Notice>}
+          <Field icon="mail" label={t("email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email" />
           {server.provider !== "dev" && (
-            <Field label={t("password")} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" autoComplete="password" onSubmitEditing={() => void signIn()} />
+            <Field icon="lock" label={t("password")} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" autoComplete="current-password" onSubmitEditing={() => void signIn()} />
           )}
           {err && <Notice tone="danger">{err}</Notice>}
-          <Button size="l" label={t("signin")} busy={busy} disabled={!email.includes("@") || (server.provider !== "dev" && !password)} onPress={() => void signIn()} />
+          <Button size="l" icon="in" label={t("signin")} busy={busy} disabled={!email.includes("@") || (server.provider !== "dev" && !password)} onPress={() => void signIn()} />
           {isCloud ? (
-            <Button kind="ghost" label={t("other_server")} onPress={() => setServer(null)} />
+            <Button kind="quiet" icon="server" label={t("other_server")} onPress={() => setServer(null)} />
           ) : (
-            <Button kind="ghost" label={t("back")} onPress={() => setServer(cloud)} />
+            <Button kind="quiet" label={t("back")} onPress={() => setServer(cloud)} />
           )}
         </>
       )}

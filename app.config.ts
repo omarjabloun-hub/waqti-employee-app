@@ -94,7 +94,7 @@ const config: ExpoConfig = {
     ],
     [
       "expo-splash-screen",
-      { image: "./assets/splash-icon.png", imageWidth: 160, backgroundColor: "#1747C9", dark: { image: "./assets/splash-icon.png", backgroundColor: "#0c2a7a" } },
+      { image: "./assets/splash-icon.png", imageWidth: 160, backgroundColor: "#1747C9", dark: { image: "./assets/splash-icon.png", backgroundColor: "#0F1224" } },
     ],
     [
       "expo-build-properties",

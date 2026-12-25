@@ -27,7 +27,8 @@ it("follows the clock state machine for live punches", async () => {
 describe("offline-sync contract", () => {
   const clock = api.clock as (b: Record<string, unknown>) => ReturnType<typeof api.clock>;
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-  const todays = async () => (await api.myWeek(mondayOf(tunisNow().date))).days.flatMap((d) => d.punches).filter((p) => p.source === "mobile");
+  // The punches this test made. The demo's own week also holds some made on a phone, on certain days of the week only.
+  const todays = async () => (await api.myWeek(mondayOf(tunisNow().date))).days.flatMap((d) => d.punches).filter((p) => p.source === "mobile" && p.client_id);
 
   it("records a client_id once and answers a retry with the same punch", async () => {
     const first = await clock({ direction: "in", client_id: "retry-me-0001", occurred_at: ago(0) });
@@ -136,8 +137,8 @@ it("computes a week with one day to fix", async () => {
 });
 
 it("refuses leave beyond the balance and accepts a valid request", async () => {
-  await expect(api.requestLeave({ leave_type: "CA", start_date: "2027-01-04", end_date: "2027-03-30" })).rejects.toMatchObject({ code: "insufficient_balance" });
-  const r = await api.requestLeave({ leave_type: "CA", start_date: "2027-01-04", end_date: "2027-01-05" });
+  await expect(api.requestLeave({ leave_type: "annual", start_date: "2027-01-04", end_date: "2027-03-30" })).rejects.toMatchObject({ code: "insufficient_balance" });
+  const r = await api.requestLeave({ leave_type: "annual", start_date: "2027-01-04", end_date: "2027-01-05" });
   expect(r).toMatchObject({ status: "pending", days: 2 });
   const c = await api.cancelLeave(r.id);
   expect(c.status).toBe("cancelled");
